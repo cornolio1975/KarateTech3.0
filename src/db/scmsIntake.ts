@@ -26,7 +26,7 @@ export async function refreshScmsIntake(
       if (local && !local.deleted_at) {
         const fields = ['full_name', 'gender', 'dob', 'passport_ic', 'weight', 'height',
           'email', 'phone', 'club_id', 'emergency_contact_name',
-          'emergency_contact_phone', 'nationality_code'] as const;
+          'emergency_contact_phone', 'nationality_code','address','athlete_id','profile_revision','scms_branch_id','photo_url'] as const;
         let changed = false;
         for (const field of fields) {
           if (Object.hasOwn(row, field) && local[field] !== row[field]) {
@@ -51,4 +51,22 @@ export async function refreshScmsIntake(
   }
   if (additions.length) snapshot.participants = [...(snapshot.participants || []), ...additions];
   return additions.length + updated;
+}
+
+/** Refresh shared profiles only; preserve all local competition and affiliation data. */
+export async function refreshUniversalProfiles(snapshot: TournamentDatabase, client: SupabaseClient): Promise<number> {
+  const {data,error}=await client.from('participants').select('*')
+    .eq('tournament_id',snapshot.tournament.id).not('athlete_id','is',null).is('deleted_at',null);
+  if(error)throw new Error('Unable to refresh universal athlete profiles.');
+  let changed=0;
+  const fields=['full_name','gender','dob','passport_ic','email','phone','photo_url',
+    'emergency_contact_name','emergency_contact_phone','weight','height','address','nationality_code','athlete_id','profile_revision'] as const;
+  for(const row of data || []) {
+    const local=snapshot.participants.find(p=>p.id===row.id && !p.deleted_at);
+    if(!local || row.tournament_id!==snapshot.tournament.id || row.deleted_at ||
+      (local.profile_revision != null && row.profile_revision<=local.profile_revision))continue;
+    for(const field of fields)if(Object.hasOwn(row,field))Object.assign(local,{[field]:row[field]});
+    changed++;
+  }
+  return changed;
 }

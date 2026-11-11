@@ -7,7 +7,7 @@ import {
 } from './types';
 import * as pcActions from '@/app/actions/pcControl';
 import { desktopOverrides } from './desktopClient';
-import { refreshScmsIntake } from './scmsIntake';
+import { refreshScmsIntake, refreshUniversalProfiles } from './scmsIntake';
 
 export const isDesktop = typeof window !== 'undefined' ? !!(window as any).isElectron : process.env.BUILD_TARGET === 'electron';
 
@@ -583,7 +583,7 @@ export const dbOriginal = {
         if (supabase && (typeof navigator === 'undefined' || navigator.onLine)) {
           const snapshot = activeTournamentDb;
           try {
-            const added = await refreshScmsIntake(snapshot, supabase);
+            const added = await refreshScmsIntake(snapshot, supabase) + await refreshUniversalProfiles(snapshot,supabase);
             if (added) await localStore.cacheTournament(snapshot);
           } catch (error) {
             console.warn(describeError(error));
@@ -706,12 +706,29 @@ export const dbOriginal = {
       return mockStore.participants.add(participant);
     },
     update: async (id: string, updates: Partial<Participant>, operator = 'Admin'): Promise<Participant> => {
-      // ISOLATION: Route through active tournament DB when one is open
+      // Shared profile edits must reach the canonical row before saving a local copy.
+      // Tournament-only fields keep the existing local behavior.
       if (activeTournamentDb) {
+        const local=mockStore.participants.get(id);
+        const personal=['full_name','gender','dob','passport_ic','email','phone','photo_url',
+          'emergency_contact_name','emergency_contact_phone','weight','height','address','nationality_code'] as const;
+        if(local?.athlete_id && personal.some(key=>Object.hasOwn(updates,key))) {
+          if(!supabase)throw new Error('Connect to synchronize this shared athlete profile.');
+          const patch=Object.fromEntries(personal.filter(key=>Object.hasOwn(updates,key)).map(key=>[key,updates[key]]));
+          const {data,error}=await supabase.from('participants').update({...patch,profile_revision:updates.profile_revision ?? local.profile_revision})
+            .eq('id',id).eq('tournament_id',activeTournamentDb.tournament.id).select('*').single();
+          if(error || !data)throw new Error('Athlete update could not be synchronized. Reload the latest profile before trying again.');
+          Object.assign(updates,Object.fromEntries([...personal,'athlete_id','profile_revision'].map(key=>[key,data[key]])));
+        }
         return mockStore.participants.update(id, updates, operator);
       }
       if (supabase) {
         const original = await db.participants.get(id);
+        const personal=['full_name','gender','dob','passport_ic','email','phone','photo_url',
+          'emergency_contact_name','emergency_contact_phone','weight','height','address','nationality_code'];
+        if(original?.athlete_id && personal.some(key=>Object.hasOwn(updates,key)) && updates.profile_revision==null) {
+          throw new Error('Reload this athlete before updating shared personal details. A profile revision is required.');
+        }
         const { data, error } = await supabase
           .from('participants')
           .update(updates)

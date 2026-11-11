@@ -204,6 +204,7 @@ export default function EditParticipantDrawer({ participantId, onClose }: EditPa
     try {
       // 1. Update basic participant columns
       const updated = await db.participants.update(participant.id, {
+        profile_revision: participant.profile_revision,
         full_name: fullName,
         gender,
         dob,

@@ -72,6 +72,10 @@ export interface Team {
 }
 
 export interface Participant {
+  address?: string;
+  athlete_id?: string;
+  profile_revision?: number;
+  scms_branch_id?: string;
   id: string;
   registration_no: string;
   photo_url?: string;

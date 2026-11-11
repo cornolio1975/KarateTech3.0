@@ -36,6 +36,7 @@ interface ParsedRow {
 export default function ImportModal({ isOpen, onClose }: ImportModalProps) {
   const { triggerRefresh } = useTournament();
   const [dragActive, setDragActive] = useState(false);
+  const [profileRevisions,setProfileRevisions]=useState<Record<string,number|undefined>>({});
   const [csvContent, setCsvContent] = useState('');
   const [previewRows, setPreviewRows] = useState<ParsedRow[]>([]);
   const [importReport, setImportReport] = useState<{
@@ -179,6 +180,7 @@ export default function ImportModal({ isOpen, onClose }: ImportModalProps) {
           return;
         }
         const existingParticipants = await db.participants.list();
+        setProfileRevisions(Object.fromEntries(existingParticipants.map(p=>[p.id,p.profile_revision])));
         const existingIds = new Set(existingParticipants.map(p => p.id));
         const seenIdsInFile = new Set<string>();
         const parsed = dataRows.map((cols, i) => parseParticipantDataRow(cols, fieldToIndex, i + 1, existingIds, seenIdsInFile));
@@ -330,6 +332,7 @@ export default function ImportModal({ isOpen, onClose }: ImportModalProps) {
     try {
       for (const row of validExactRows) {
         const payload = {
+          profile_revision: row.id ? profileRevisions[row.id] : undefined,
           registration_no: row.registration_no,
           full_name: row.full_name,
           gender: row.gender,

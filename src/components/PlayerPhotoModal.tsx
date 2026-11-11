@@ -162,7 +162,7 @@ export default function PlayerPhotoModal({ participant, onClose, onSaved }: Play
     try {
       setSaving(true);
       setError(null);
-      const updated = await db.participants.update(participant.id, { photo_url: imgData });
+      const updated = await db.participants.update(participant.id, { photo_url: imgData, profile_revision: participant.profile_revision });
       onSaved(updated);
       onClose();
     } catch (err: any) {
@@ -203,7 +203,7 @@ export default function PlayerPhotoModal({ participant, onClose, onSaved }: Play
     if (!window.confirm('Remove current photo for this participant?')) return;
     try {
       setSaving(true);
-      const updated = await db.participants.update(participant.id, { photo_url: '' });
+      const updated = await db.participants.update(participant.id, { photo_url: '', profile_revision: participant.profile_revision });
       onSaved(updated);
       onClose();
     } catch {
