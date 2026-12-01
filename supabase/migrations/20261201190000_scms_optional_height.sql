@@ -65,12 +65,20 @@ BEGIN
         ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id INTO target_club;
       INSERT INTO kt_scms_club_links VALUES (source_club, target_club);
     ELSE
-      UPDATE clubs SET name = btrim(payload->>'club_name')
-      WHERE id = target_club
-        AND name IS DISTINCT FROM btrim(payload->>'club_name')
-        AND NOT EXISTS (
-          SELECT 1 FROM clubs c2 WHERE c2.name = btrim(payload->>'club_name') AND c2.id <> target_club
-        );
+      DECLARE
+        existing_named_club uuid;
+      BEGIN
+        SELECT id INTO existing_named_club FROM clubs
+        WHERE name = btrim(payload->>'club_name') AND id <> target_club LIMIT 1;
+        IF existing_named_club IS NOT NULL THEN
+          UPDATE participants SET club_id = existing_named_club WHERE club_id = target_club;
+          UPDATE kt_scms_club_links SET karate_club_id = existing_named_club WHERE scms_club_id = source_club;
+          target_club := existing_named_club;
+        ELSE
+          UPDATE clubs SET name = btrim(payload->>'club_name')
+          WHERE id = target_club AND name IS DISTINCT FROM btrim(payload->>'club_name');
+        END IF;
+      END;
     END IF;
   END IF;
   IF participant_id IS NULL THEN
@@ -100,14 +108,23 @@ $$;
 REVOKE ALL ON FUNCTION public.kt_receive_scms_participant(jsonb,uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.kt_receive_scms_participant(jsonb,uuid) TO service_role;
 
--- Sync existing linked Senshi club to its short Display Name
-UPDATE public.clubs c
-SET name = 'Senshi Goju-Ryu'
-FROM public.kt_scms_club_links l
-WHERE l.karate_club_id = c.id
-  AND l.scms_club_id = 'adcd1cea-5f76-4904-825a-8a04f4f578d1'
-  AND c.name IS DISTINCT FROM 'Senshi Goju-Ryu'
-  AND NOT EXISTS (
-    SELECT 1 FROM public.clubs c2 WHERE c2.name = 'Senshi Goju-Ryu' AND c2.id <> c.id
-  );
+-- Sync existing linked Senshi club (or merge into existing 'Senshi Goju-Ryu' row)
+DO $$
+DECLARE
+  target_name text := 'Senshi Goju-Ryu';
+  canonical_id uuid;
+  old_id uuid;
+BEGIN
+  SELECT id INTO canonical_id FROM public.clubs WHERE name = target_name LIMIT 1;
+  FOR old_id IN SELECT id FROM public.clubs WHERE name ILIKE 'Kelab Senshi Goju-Ryu Karate-Do%' LOOP
+    IF canonical_id IS NULL THEN
+      UPDATE public.clubs SET name = target_name WHERE id = old_id;
+      canonical_id := old_id;
+    ELSE
+      UPDATE public.participants SET club_id = canonical_id WHERE club_id = old_id;
+      UPDATE public.kt_scms_club_links SET karate_club_id = canonical_id WHERE karate_club_id = old_id;
+      DELETE FROM public.clubs WHERE id = old_id AND id <> canonical_id;
+    END IF;
+  END LOOP;
+END $$;
 COMMIT;
