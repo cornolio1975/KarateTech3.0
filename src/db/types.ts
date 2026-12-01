@@ -60,6 +60,30 @@ export const isKumiteCategory = (cat: Category | undefined | null): boolean => {
   return !isKataCategory(cat);
 };
 
+/** Automatic eligibility rules shared by manual entry and SCMS intake. */
+export function matchParticipantCategories(participant: Participant, categories: Category[], age: number): Category[] {
+  const gender = (participant.gender || '').toLowerCase();
+  const normalizedGender = gender.startsWith('f') ? 'Female' : gender.startsWith('m') ? 'Male' : 'Mixed';
+  const kumite = participant.isKumite === true;
+  const kata = participant.isKata === true;
+
+  return categories.filter(category => {
+    if (category.status === 'Closed') return false;
+    const categoryGender = category.gender || 'Male';
+    if (categoryGender !== 'Mixed' && categoryGender !== normalizedGender) return false;
+    if (!(age >= category.min_age && age <= category.max_age)) return false;
+    if (kumite || kata) {
+      if (isKataCategory(category) && !kata) return false;
+      if (isKumiteCategory(category) && !kumite) return false;
+    } else if (participant.isKumite === false && participant.isKata === false) {
+      return false;
+    }
+    if (isKataCategory(category)) return true;
+    const weightFree = category.min_weight === 0 && (category.max_weight === 0 || category.max_weight >= 100);
+    return weightFree || (participant.weight >= category.min_weight && participant.weight <= category.max_weight);
+  });
+}
+
 export interface Team {
   id: string;
   name: string;

@@ -2,7 +2,7 @@ import {
   Country, Club, Coach, Category, Team, Participant, 
   TeamMember, ParticipantCategory, Payment, MedicalRecord, 
   Document, ActivityLog, AuditLog, Bout, Official, Tournament, DisplayPlaylist,
-  isKataCategory, isKumiteCategory
+  matchParticipantCategories
 } from './types';
 
 // Seed data
@@ -1019,44 +1019,7 @@ export const mockStore = {
     autoAssignCategory: (p: Participant): Category[] => {
       const categories = mockStore.categories.list();
       const age = mockStore.helpers.calculateAge(p.dob);
-      const pGenderNorm = (p.gender || '').toLowerCase().startsWith('f') ? 'Female' : (p.gender || '').toLowerCase().startsWith('m') ? 'Male' : 'Mixed';
-
-      const wantKumite = p.isKumite === true;
-      const wantKata = p.isKata === true;
-
-      // Find ALL matching categories based on age, weight, gender, and selected disciplines
-      const matchedCategories = categories.filter(c => {
-        if (c.status === 'Closed') return false;
-
-        const cGenderNorm = c.gender || 'Male';
-        const genderMatches = cGenderNorm === 'Mixed' || cGenderNorm === pGenderNorm;
-        if (!genderMatches) return false;
-        
-        // Age validation
-        const ageMatches = age >= c.min_age && age <= c.max_age;
-        if (!ageMatches) return false;
-        
-        // Discipline validation
-        const isKataCat = isKataCategory(c);
-        const isKumiteCat = isKumiteCategory(c);
-
-        if (wantKumite || wantKata) {
-          if (isKataCat && !wantKata) return false;
-          if (isKumiteCat && !wantKumite) return false;
-        } else if (p.isKumite === false && p.isKata === false) {
-          // Both explicitly unchecked
-          return false;
-        }
-
-        // Weight validation (Kata has no weight limits)
-        if (isKataCat) {
-          return true;
-        }
-
-        const isWeightFree = (c.min_weight === 0 && (c.max_weight === 0 || c.max_weight >= 100));
-        const weightMatches = isWeightFree || (p.weight >= c.min_weight && p.weight <= c.max_weight);
-        return weightMatches;
-      });
+      const matchedCategories = matchParticipantCategories(p, categories, age);
 
       // Clear previous mappings ALWAYS
       const mappings = getStoreData('ts_participant_categories', SEED_PARTICIPANT_CATEGORIES);

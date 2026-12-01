@@ -3,7 +3,7 @@ import { mockStore } from './mockStore';
 import { 
   Country, Club, Coach, Category, Team, Participant, 
   TeamMember, ParticipantCategory, Payment, MedicalRecord, Document, ActivityLog, AuditLog, Bout, Official, Tournament, DisplayPlaylist, DisplayPlaylistSlide, TournamentPC, CategoryLock,
-  isKataCategory, isKumiteCategory
+  matchParticipantCategories
 } from './types';
 import * as pcActions from '@/app/actions/pcControl';
 import { desktopOverrides } from './desktopClient';
@@ -812,39 +812,7 @@ export const dbOriginal = {
         const activeTournamentId = getActiveTournamentIdSync();
         const categories = await db.categories.list();
         const age = mockStore.helpers.calculateAge(p.dob);
-        const pGenderNorm = (p.gender || '').toLowerCase().startsWith('f') ? 'Female' : (p.gender || '').toLowerCase().startsWith('m') ? 'Male' : 'Mixed';
-
-        const wantKumite = p.isKumite === true;
-        const wantKata = p.isKata === true;
-
-        const matchedCategories = categories.filter(c => {
-          if (c.status === 'Closed') return false;
-
-          const cGenderNorm = c.gender || 'Male';
-          const genderMatches = cGenderNorm === 'Mixed' || cGenderNorm === pGenderNorm;
-          if (!genderMatches) return false;
-          
-          const ageMatches = age >= c.min_age && age <= c.max_age;
-          if (!ageMatches) return false;
-          
-          const isKataCat = isKataCategory(c);
-          const isKumiteCat = isKumiteCategory(c);
-          
-          if (wantKumite || wantKata) {
-            if (isKataCat && !wantKata) return false;
-            if (isKumiteCat && !wantKumite) return false;
-          } else if (p.isKumite === false && p.isKata === false) {
-            return false;
-          }
-
-          if (isKataCat) {
-            return true;
-          }
-
-          const isWeightFree = (c.min_weight === 0 && (c.max_weight === 0 || c.max_weight >= 100));
-          const weightMatches = isWeightFree || (p.weight >= c.min_weight && p.weight <= c.max_weight);
-          return weightMatches;
-        });
+        const matchedCategories = matchParticipantCategories(p, categories, age);
 
         // Remove old mapping ALWAYS
         await supabase.from('participant_categories').delete().eq('participant_id', p.id);

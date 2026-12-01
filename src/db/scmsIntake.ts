@@ -1,5 +1,37 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Participant, TournamentDatabase } from './types';
+import { isKataCategory, matchParticipantCategories, type Participant, type TournamentDatabase } from './types';
+
+function refreshCategories(snapshot: TournamentDatabase, athlete: Participant): boolean {
+  if (!athlete.isKumite && !athlete.isKata) return false;
+
+  const categories = snapshot.categories || [];
+  const mappings = snapshot.participant_categories || [];
+  const current = mappings.filter(mapping => mapping.participant_id === athlete.id);
+  const categoryById = new Map(categories.map(category => [category.id, category]));
+  const protectedIds = new Set(categories.filter(category => category.draw_status === 'Confirmed' || category.status === 'Closed').map(category => category.id));
+  for (const bout of snapshot.bouts || []) {
+    if (bout.participant_a_id === athlete.id || bout.participant_b_id === athlete.id) protectedIds.add(bout.category_id);
+  }
+  const retained = current.filter(mapping => mapping.manual_override || protectedIds.has(mapping.category_id));
+  const retainedDisciplines = new Set(retained.map(mapping => categoryById.get(mapping.category_id))
+    .filter(category => category != null).map(isKataCategory));
+  const dob = athlete.dob ? new Date(athlete.dob) : null;
+  if (!dob || !Number.isFinite(dob.getTime())) return false;
+  const age = new Date().getFullYear() - dob.getFullYear();
+  const matches = matchParticipantCategories(athlete, categories, age)
+    .filter(category => !protectedIds.has(category.id) && !retainedDisciplines.has(isKataCategory(category)));
+  const next = [...retained, ...matches.map(category => current.find(mapping => mapping.category_id === category.id) ?? {
+    id: crypto.randomUUID(),
+    participant_id: athlete.id,
+    category_id: category.id,
+    tournament_id: snapshot.tournament.id,
+    manual_override: false,
+    assigned_at: new Date().toISOString(),
+  })];
+  if (next.length === current.length && next.every(mapping => current.includes(mapping))) return false;
+  snapshot.participant_categories = [...mappings.filter(mapping => mapping.participant_id !== athlete.id), ...next];
+  return true;
+}
 
 /** Read normalized SCMS intake without pushing a tournament snapshot to cloud. */
 export async function refreshScmsIntake(
@@ -42,12 +74,14 @@ export async function refreshScmsIntake(
           local.isKata = row.isKata;
           changed = true;
         }
-        if (changed) updated++;
+        if (refreshCategories(snapshot, local) || changed) updated++;
       }
       continue;
     }
     knownIds.add(row.id);
-    additions.push(row as Participant);
+    const athlete = row as Participant;
+    refreshCategories(snapshot, athlete);
+    additions.push(athlete);
   }
   if (additions.length) snapshot.participants = [...(snapshot.participants || []), ...additions];
   return additions.length + updated;
