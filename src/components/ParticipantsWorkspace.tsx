@@ -1052,6 +1052,9 @@ export function ParticipantsContent({ isClubMode, clubId }: ParticipantsContentP
                             <div>
                               <span className="font-bold text-foreground block">{splitName(p.full_name).firstName || p.full_name}</span>
                               <span className="text-[10px] text-muted-foreground block font-medium">{p.gender}</span>
+                              {p.passport_ic?.startsWith('TMP-SCMS-') && (
+                                <span className="text-[10px] font-semibold text-amber-600">Temporary ID · ask club admin to add IC/passport in SCMS</span>
+                              )}
                             </div>
                             {p.status === 'Confirmed' || p.status === 'Checked In' ? (
                               <Check className="h-4 w-4 text-emerald-500 bg-emerald-500/10 p-0.5 rounded-full shrink-0" />

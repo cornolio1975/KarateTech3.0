@@ -34,7 +34,13 @@ export function validateParticipant(value: unknown): string | null {
   const dob = String(p.dob || '');
   const parsed = new Date(`${dob}T00:00:00Z`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dob) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== dob || parsed > new Date()) return 'A valid date of birth is required.';
-  if (!String(p.passport_ic || '').trim() || ['N/A', 'NA'].includes(String(p.passport_ic).trim().toUpperCase())) return 'A real IC or passport number is required.';
+  const document = String(p.passport_ic || '').trim();
+  const normalizedDocument = document.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (p.temporary_id_requested === true) {
+    if (document) return 'A temporary ID request must leave the IC/passport field blank.';
+  } else if (!normalizedDocument || normalizedDocument === 'NA' || normalizedDocument.startsWith('TMPSCMS')) {
+    return 'Provide a real IC/passport number or request a temporary ID.';
+  }
   if (typeof p.weight !== 'number' || !Number.isFinite(p.weight) || Number(p.weight) <= 0 || Number(p.weight) >= 1000) {
     return 'A valid weight greater than zero is required.';
   }
@@ -56,7 +62,8 @@ export async function receiveParticipant(p: Record<string, unknown>) {
   if (invalid) return { success: false, status: 'INVALID', scms_participant_id: p?.scms_participant_id, error: invalid };
   const db = receiverDb();
   const tournament = receiverTournament();
-  const { data, error } = await db.rpc('kt_receive_scms_participant', { payload: p, target_tournament: tournament });
+  const receiver = p.temporary_id_requested === true ? 'kt_receive_scms_temporary_participant' : 'kt_receive_scms_participant';
+  const { data, error } = await db.rpc(receiver, { payload: p, target_tournament: tournament });
   if (error) {
     console.error('SCMS receiver database operation failed:', error.code);
     return { success: false, status: 'ERROR', scms_participant_id: p.scms_participant_id, error: 'Transfer could not be saved. Verify the receiver database migration and configuration.' };

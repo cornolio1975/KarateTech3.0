@@ -2,8 +2,8 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { readFile } from 'node:fs/promises';
 const db = new PGlite();
-vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ rpc: async (_name: string, args: any) => {
-  try { const result = await db.query<{ result: any }>('select kt_receive_scms_participant($1::jsonb,$2::uuid) as result',[JSON.stringify(args.payload),args.target_tournament]); return { data: result.rows[0].result, error:null }; }
+vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ rpc: async (name: string, args: any) => {
+  try { const result = await db.query<{ result: any }>(name === 'kt_receive_scms_temporary_participant' ? 'select kt_receive_scms_temporary_participant($1::jsonb,$2::uuid) as result' : 'select kt_receive_scms_participant($1::jsonb,$2::uuid) as result',[JSON.stringify(args.payload),args.target_tournament]); return { data: result.rows[0].result, error:null }; }
   catch { return { data:null, error:{code:'TEST_CONSTRAINT'} }; }
 }, from: () => ({ update: (flags: any) => {
   const filters: Record<string,string> = {};
@@ -31,6 +31,7 @@ beforeAll(async () => {
   await db.query("INSERT INTO tournaments(id,name,organizer,date,date_iso,venue,city,registration_close,registration_close_iso) VALUES($1,'Test','Test','2027-01-01','2027-01-01','Test','Test','2026-12-31','2026-12-31')",[tournament]);
   await db.exec(await readFile('supabase/migrations/20261027090000_scms_receiver.sql','utf8'));
   await db.exec(await readFile('supabase/migrations/20261029233905_scms_update_by_ic.sql','utf8'));
+  await db.exec(await readFile('supabase/migrations/20261202110000_scms_temporary_athlete_ids.sql','utf8'));
 }, 30000);
 afterAll(async () => { vi.unstubAllEnvs(); await db.close(); });
 it('creates and retries without duplicate identities; preserves competition state', async () => {
@@ -101,4 +102,30 @@ it('does not redirect a mapped source to another athlete with a conflicting IC',
 });
 it('rejects an identity that normalizes to an empty value',async()=>{
   await expect(receive({...p,scms_participant_id:'empty-ic',passport_ic:'---'})).rejects.toThrow('Invalid participant');
+});
+
+it('assigns one temporary ID, upgrades it in place, and preserves the real ID on a later retry', async () => {
+  vi.stubEnv('SCMS_API_KEY','test-secret'); vi.stubEnv('SCMS_TOURNAMENT_ID',tournament);
+  vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL','https://test.example'); vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY','test-key');
+  const temporary = { ...p, scms_participant_id:'temp-athlete', full_name:'Temporary Athlete',
+    passport_ic:'', temporary_id_requested:true };
+  const post = async (payload: Record<string, unknown>) => {
+    const request = new Request('https://receiver.example/api/integration/scms/participants', {
+      method: 'POST', headers: { Authorization: 'Bearer test-secret' }, body: JSON.stringify(payload),
+    });
+    const response = await POST(request);
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  const first = await post(temporary);
+  const id = first.karate_participant_id;
+  expect((await post(temporary)).karate_participant_id).toBe(id);
+  const getDocument = async () => {
+    const result = await db.query<{ passport_ic: string }>('select passport_ic from participants where id=$1', [id]);
+    return result.rows[0].passport_ic;
+  };
+  expect(await getDocument()).toMatch(/^TMP-SCMS-[A-F0-9]{32}$/);
+  expect((await post({ ...temporary, temporary_id_requested: undefined, passport_ic:'LEGAL-123' })).karate_participant_id).toBe(id);
+  expect((await post(temporary)).karate_participant_id).toBe(id);
+  expect(await getDocument()).toBe('LEGAL-123');
 });
