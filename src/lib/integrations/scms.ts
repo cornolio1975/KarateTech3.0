@@ -35,8 +35,11 @@ export function validateParticipant(value: unknown): string | null {
   const parsed = new Date(`${dob}T00:00:00Z`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dob) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== dob || parsed > new Date()) return 'A valid date of birth is required.';
   if (!String(p.passport_ic || '').trim() || ['N/A', 'NA'].includes(String(p.passport_ic).trim().toUpperCase())) return 'A real IC or passport number is required.';
-  for (const field of ['weight', 'height']) {
-    if (typeof p[field] !== 'number' || !Number.isFinite(p[field]) || Number(p[field]) <= 0 || Number(p[field]) >= 1000) return `A valid ${field} greater than zero is required.`;
+  if (typeof p.weight !== 'number' || !Number.isFinite(p.weight) || Number(p.weight) <= 0 || Number(p.weight) >= 1000) {
+    return 'A valid weight greater than zero is required.';
+  }
+  if (p.height != null && (typeof p.height !== 'number' || !Number.isFinite(p.height) || Number(p.height) <= 0 || Number(p.height) >= 1000)) {
+    return 'A valid height greater than zero is required.';
   }
   if (p.nationality_code != null && !/^[A-Z]{3}$/.test(String(p.nationality_code))) return 'Nationality must be a three-letter country code.';
   return null;
