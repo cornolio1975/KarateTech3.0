@@ -64,6 +64,13 @@ BEGIN
       INSERT INTO clubs(name) VALUES (btrim(payload->>'club_name'))
         ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id INTO target_club;
       INSERT INTO kt_scms_club_links VALUES (source_club, target_club);
+    ELSE
+      UPDATE clubs SET name = btrim(payload->>'club_name')
+      WHERE id = target_club
+        AND name IS DISTINCT FROM btrim(payload->>'club_name')
+        AND NOT EXISTS (
+          SELECT 1 FROM clubs c2 WHERE c2.name = btrim(payload->>'club_name') AND c2.id <> target_club
+        );
     END IF;
   END IF;
   IF participant_id IS NULL THEN
@@ -92,4 +99,15 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.kt_receive_scms_participant(jsonb,uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.kt_receive_scms_participant(jsonb,uuid) TO service_role;
+
+-- Sync existing linked Senshi club to its short Display Name
+UPDATE public.clubs c
+SET name = 'Senshi Goju-Ryu'
+FROM public.kt_scms_club_links l
+WHERE l.karate_club_id = c.id
+  AND l.scms_club_id = 'adcd1cea-5f76-4904-825a-8a04f4f578d1'
+  AND c.name IS DISTINCT FROM 'Senshi Goju-Ryu'
+  AND NOT EXISTS (
+    SELECT 1 FROM public.clubs c2 WHERE c2.name = 'Senshi Goju-Ryu' AND c2.id <> c.id
+  );
 COMMIT;
