@@ -31,6 +31,8 @@ beforeAll(async () => {
   await db.query("INSERT INTO tournaments(id,name,organizer,date,date_iso,venue,city,registration_close,registration_close_iso) VALUES($1,'Test','Test','2027-01-01','2027-01-01','Test','Test','2026-12-31','2026-12-31')",[tournament]);
   await db.exec(await readFile('supabase/migrations/20261027090000_scms_receiver.sql','utf8'));
   await db.exec(await readFile('supabase/migrations/20261029233905_scms_update_by_ic.sql','utf8'));
+  await db.exec(await readFile('supabase/migrations/20261201190000_scms_optional_height.sql','utf8'));
+  await db.exec(await readFile('supabase/migrations/20261201222000_mark_scms_linked_participants.sql','utf8'));
 }, 30000);
 afterAll(async () => { vi.unstubAllEnvs(); await db.close(); });
 it('creates and retries without duplicate identities; preserves competition state', async () => {
@@ -101,4 +103,26 @@ it('does not redirect a mapped source to another athlete with a conflicting IC',
 });
 it('rejects an identity that normalizes to an empty value',async()=>{
   await expect(receive({...p,scms_participant_id:'empty-ic',passport_ic:'---'})).rejects.toThrow('Invalid participant');
+});
+
+it('marks a matched existing registration and backfills previously linked participants', async () => {
+  const existing = await db.query<{ id: string }>(`
+    INSERT INTO participants(tournament_id, registration_no, full_name, gender, dob, passport_ic, weight)
+    VALUES ($1, 'REG-42', 'Existing Athlete', 'Female', '2004-02-29', 'REG-42', 59)
+    RETURNING id
+  `, [tournament]);
+  const id = existing.rows[0].id;
+  const result = await receive({
+    ...p, scms_participant_id: 'existing-reg-42', full_name: 'Existing Athlete',
+    passport_ic: 'REG42', weight: 64,
+  });
+  expect(result.karate_participant_id).toBe(id);
+  const readParticipant = async () => (await db.query(
+    'SELECT registration_no, scms_linked, weight FROM participants WHERE id = $1', [id],
+  )).rows[0];
+  expect(await readParticipant()).toEqual({ registration_no: 'REG-42', scms_linked: true, weight: '64.00' });
+
+  await db.query('UPDATE participants SET scms_linked = false WHERE id = $1', [id]);
+  await db.exec(await readFile('supabase/migrations/20261201222000_mark_scms_linked_participants.sql', 'utf8'));
+  expect(await readParticipant()).toEqual({ registration_no: 'REG-42', scms_linked: true, weight: '64.00' });
 });
