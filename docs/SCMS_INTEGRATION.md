@@ -55,6 +55,9 @@ untrusted request. Each source ID is mapped separately per tournament.
 
 Repeated transfers update only SCMS-owned profile fields. Status, payment,
 medical decisions, categories, draws, scores, and bout results stay unchanged.
+Apply `supabase/migrations/20261201222000_mark_scms_linked_participants.sql`
+before deploying the linked-athlete roster refresh. It backfills existing SCMS
+links so matched participants refresh without changing their registration numbers.
 Matching identities under different source IDs return HTTP 409 for review.
 The database transaction rolls back both participant and link on failure.
 Service-only mapping tables and RPC are inaccessible to anonymous/browser roles.

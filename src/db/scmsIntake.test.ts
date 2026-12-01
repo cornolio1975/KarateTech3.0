@@ -6,7 +6,7 @@ import type { TournamentDatabase } from './types';
 const id = '11111111-1111-4111-8111-111111111111';
 function fixture(rows: object[], error: object | null = null) {
   const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
-    like: vi.fn().mockReturnThis(), is: vi.fn().mockResolvedValue({ data: rows, error }) };
+    or: vi.fn().mockReturnThis(), is: vi.fn().mockResolvedValue({ data: rows, error }) };
   const client = { from: vi.fn().mockReturnValue(query) };
   const snapshot = { tournament: { id }, participants: [], bouts: [{ id: 'protected' }],
     participant_categories: [{ id: 'manual' }] } as unknown as TournamentDatabase;
@@ -23,6 +23,7 @@ describe('SCMS intake into opened tournament snapshots', () => {
     expect(await refreshScmsIntake(snapshot, client)).toBe(0);
     expect(snapshot.participants).toEqual([athlete]);
     expect(query.eq).toHaveBeenCalledWith('tournament_id', id);
+    expect(query.or).toHaveBeenCalledWith('scms_linked.eq.true,registration_no.like.SCMS-%');
     expect(snapshot.bouts).toBe(bouts);
     expect(snapshot.participant_categories).toBe(mappings);
   });
@@ -43,6 +44,16 @@ describe('SCMS intake into opened tournament snapshots', () => {
     await expect(refreshScmsIntake(snapshot, client)).rejects.toThrow('permission denied');
     expect(snapshot.participants).toEqual([]);
   });
+});
+
+it('refreshes an SCMS-linked athlete with an existing KarateTech registration number', async () => {
+  const linked = { ...athlete, registration_no: 'REG-42', scms_linked: true, weight: 64 };
+  const { snapshot, client } = fixture([linked]);
+  const local = { ...linked, scms_linked: false, weight: 59, status: 'Checked In' };
+  snapshot.participants = [local] as unknown as TournamentDatabase['participants'];
+  expect(await refreshScmsIntake(snapshot, client)).toBe(1);
+  expect(snapshot.participants).toHaveLength(1);
+  expect(local).toMatchObject({ registration_no: 'REG-42', weight: 64, status: 'Checked In' });
 });
 
 it('refreshes only discipline flags on an existing received athlete', async () => {
