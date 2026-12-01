@@ -110,8 +110,8 @@ export function ParticipantsContent({ isClubMode, clubId }: ParticipantsContentP
   const loadData = async () => {
     try {
       setLoading(true);
-      const [pList, cList, cntList, catList, coList, pcList, bList] = await Promise.all([
-        db.participants.list(),
+      const pList = await db.participants.list();
+      const [cList, cntList, catList, coList, pcList, bList] = await Promise.all([
         db.clubs.list(),
         db.countries.list(),
         db.categories.list(),
