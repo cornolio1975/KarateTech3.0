@@ -6,7 +6,7 @@ import type { TournamentDatabase } from './types';
 const id = '11111111-1111-4111-8111-111111111111';
 function fixture(rows: object[], error: object | null = null) {
   const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
-    like: vi.fn().mockReturnThis(), is: vi.fn().mockResolvedValue({ data: rows, error }) };
+    or: vi.fn().mockReturnThis(), is: vi.fn().mockResolvedValue({ data: rows, error }) };
   const client = { from: vi.fn().mockReturnValue(query) };
   const snapshot = { tournament: { id }, participants: [], bouts: [{ id: 'protected' }],
     participant_categories: [{ id: 'manual' }] } as unknown as TournamentDatabase;
@@ -67,4 +67,27 @@ it('refreshes latest SCMS details on the same athlete without changing competiti
     isKumite:true,isKata:false,status:'Checked In',payment_status:'Paid',medical_status:'Cleared',remarks:'Keep me'});
   expect(snapshot.participant_categories).toBe(categories);
   expect(await refreshScmsIntake(snapshot,client)).toBe(0);
+});
+
+it('loads 11 new athletes and seven updates to existing registration numbers exactly once', async () => {
+  const created = Array.from({ length: 11 }, (_, index) => ({
+    ...athlete, id: `new-${index}`, registration_no: `SCMS-${index}`,
+  }));
+  const linked = Array.from({ length: 7 }, (_, index) => ({
+    ...athlete, id: `linked-${index}`, registration_no: `REG-${index}`,
+    scms_linked: true, weight: 55, isKumite: false, isKata: true,
+  }));
+  const { snapshot, client, query } = fixture([...created, ...linked]);
+  snapshot.participants = [{
+    ...linked[0], weight: 50, isKumite: true, isKata: false, status: 'Checked In',
+  }] as unknown as TournamentDatabase['participants'];
+
+  expect(await refreshScmsIntake(snapshot, client)).toBe(18);
+  expect(query.or).toHaveBeenCalledWith('scms_linked.eq.true,registration_no.like.SCMS-*');
+  expect(snapshot.participants).toHaveLength(18);
+  expect(snapshot.participants[0]).toMatchObject({
+    registration_no: 'REG-0', weight: 55, isKumite: false, isKata: true, status: 'Checked In',
+  });
+  expect(snapshot.participants).toContainEqual(expect.objectContaining({ registration_no: 'REG-6' }));
+  expect(await refreshScmsIntake(snapshot, client)).toBe(0);
 });

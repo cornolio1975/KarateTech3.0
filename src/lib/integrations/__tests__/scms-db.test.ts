@@ -32,6 +32,10 @@ beforeAll(async () => {
   await db.exec(await readFile('supabase/migrations/20261027090000_scms_receiver.sql','utf8'));
   await db.exec(await readFile('supabase/migrations/20261029233905_scms_update_by_ic.sql','utf8'));
   await db.exec(await readFile('supabase/migrations/20261202110000_scms_temporary_athlete_ids.sql','utf8'));
+  const legacy = await receive({ ...p, scms_participant_id: 'legacy-linked', full_name: 'Legacy Athlete', passport_ic: 'LEGACY-LINKED' });
+  await db.query("update participants set registration_no='REG-LEGACY' where id=$1", [legacy.karate_participant_id]);
+  await db.exec(await readFile('supabase/migrations/20261202110001_mark_scms_linked_participants.sql', 'utf8'));
+
 }, 30000);
 afterAll(async () => { vi.unstubAllEnvs(); await db.close(); });
 it('creates and retries without duplicate identities; preserves competition state', async () => {
@@ -48,7 +52,7 @@ it('updates the same normalized IC under another source ID and preserves both al
   expect((await db.query("select * from participants where regexp_replace(upper(passport_ic), '[^A-Z0-9]', '', 'g') = 'TEST001'")).rows).toHaveLength(1);
   const retry=await receive({...p,phone:'0123456789'});
   expect(retry.karate_participant_id).toBe(first.karate_participant_id);
-  expect((await db.query('select * from kt_scms_participant_links')).rows).toHaveLength(2);
+  expect((await db.query('select * from kt_scms_participant_links where karate_participant_id=$1', [first.karate_participant_id])).rows).toHaveLength(2);
 });
 it('rolls back participant and identity link if a constraint fails', async () => {
   await expect(receive({ ...p, scms_participant_id:'rollback', passport_ic:'TEST-OTHER', full_name:'Different Athlete', nationality_code:'ZZZ' })).rejects.toThrow();
@@ -128,4 +132,18 @@ it('assigns one temporary ID, upgrades it in place, and preserves the real ID on
   expect((await post({ ...temporary, temporary_id_requested: undefined, passport_ic:'LEGAL-123' })).karate_participant_id).toBe(id);
   expect((await post(temporary)).karate_participant_id).toBe(id);
   expect(await getDocument()).toBe('LEGAL-123');
+});
+
+it('marks historical links and new updates by IC without replacing registration numbers', async () => {
+  const legacy = await db.query("select scms_linked from participants where registration_no='REG-LEGACY'");
+  expect(legacy.rows).toEqual([{ scms_linked: true }]);
+
+  const { rows: [existing] } = await db.query<{ id: string }>(
+    "insert into participants(tournament_id,registration_no,full_name,gender,dob,passport_ic,weight,height,status) values ($1,'REG-MANUAL','Manual Athlete','Female','2004-02-29','MANUAL-LINK',60,165,'Confirmed') returning id",
+    [tournament],
+  );
+  const result = await receive({ ...p, scms_participant_id: 'new-link', full_name: 'Manual Athlete', passport_ic: 'manual link' });
+  expect(result).toMatchObject({ success: true, status: 'UPDATED', karate_participant_id: existing.id });
+  const current = await db.query('select scms_linked, registration_no, status from participants where id=$1', [existing.id]);
+  expect(current.rows).toEqual([{ scms_linked: true, registration_no: 'REG-MANUAL', status: 'Confirmed' }]);
 });
