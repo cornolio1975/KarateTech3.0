@@ -41,7 +41,8 @@ export async function refreshScmsIntake(
   const tournamentId = snapshot.tournament.id;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tournamentId)) return 0;
   const { data, error } = await client.from('participants').select('*')
-    .eq('tournament_id', tournamentId).like('registration_no', 'SCMS-%')
+    .eq('tournament_id', tournamentId)
+    .or('scms_linked.eq.true,registration_no.like.SCMS-*')
     .is('deleted_at', null);
   if (error) throw new Error(`Unable to refresh SCMS intake: ${error.message}`);
 
@@ -50,9 +51,9 @@ export async function refreshScmsIntake(
   const knownIds = new Set((snapshot.participants || []).map(p => p.id));
   let updated = 0;
   const additions: Participant[] = [];
-  for (const row of data || []) {
+  for (const { scms_linked: scmsLinked, ...row } of data || []) {
     if (row.tournament_id !== tournamentId || row.deleted_at ||
-        !row.registration_no?.startsWith('SCMS-')) continue;
+        (scmsLinked !== true && !row.registration_no?.startsWith('SCMS-'))) continue;
     if (knownIds.has(row.id)) {
       const local = snapshot.participants.find(p => p.id === row.id);
       if (local && !local.deleted_at) {
