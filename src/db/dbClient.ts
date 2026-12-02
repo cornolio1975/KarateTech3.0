@@ -583,7 +583,20 @@ export const dbOriginal = {
         if (supabase && (typeof navigator === 'undefined' || navigator.onLine)) {
           const snapshot = activeTournamentDb;
           try {
-            const added = await refreshScmsIntake(snapshot, supabase);
+            let syncedAtById: Record<string, string> | undefined;
+            const hasDeletedLocal = (snapshot.participants || []).some(p => Boolean(p.deleted_at));
+            if (hasDeletedLocal && typeof fetch === 'function') {
+              try {
+                const res = await fetch(`/api/integration/scms/intake?tournamentId=${encodeURIComponent(snapshot.tournament.id)}`);
+                if (res.ok) {
+                  const json = await res.json();
+                  if (json?.syncedAtById) syncedAtById = json.syncedAtById;
+                }
+              } catch {
+                // Non-fatal; offline or unavailable
+              }
+            }
+            const added = await refreshScmsIntake(snapshot, supabase, syncedAtById);
             if (added) await localStore.cacheTournament(snapshot);
           } catch (error) {
             console.warn(describeError(error));

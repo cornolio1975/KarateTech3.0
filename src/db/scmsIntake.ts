@@ -37,6 +37,7 @@ function refreshCategories(snapshot: TournamentDatabase, athlete: Participant): 
 export async function refreshScmsIntake(
   snapshot: TournamentDatabase,
   client: SupabaseClient,
+  syncedAtById?: Record<string, string>,
 ): Promise<number> {
   const tournamentId = snapshot.tournament.id;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tournamentId)) return 0;
@@ -46,8 +47,8 @@ export async function refreshScmsIntake(
     .is('deleted_at', null);
   if (error) throw new Error(`Unable to refresh SCMS intake: ${error.message}`);
 
-  // Include local tombstones in this set so refresh cannot restore deleted athletes.
-  // Refresh source-owned details; competition state and local tombstones stay intact.
+  // Include local tombstones in this set so refresh cannot restore deleted athletes
+  // unless SCMS explicitly re-transferred them after the local deletion timestamp.
   const knownIds = new Set((snapshot.participants || []).map(p => p.id));
   let updated = 0;
   const additions: Participant[] = [];
@@ -56,11 +57,21 @@ export async function refreshScmsIntake(
         (scmsLinked !== true && !row.registration_no?.startsWith('SCMS-'))) continue;
     if (knownIds.has(row.id)) {
       const local = snapshot.participants.find(p => p.id === row.id);
-      if (local && !local.deleted_at) {
+      const syncedAtMs = syncedAtById?.[row.id] ? Date.parse(syncedAtById[row.id]) : NaN;
+      const deletedAtMs = local?.deleted_at ? Date.parse(local.deleted_at) : NaN;
+      const resyncedAfterDelete = Boolean(local?.deleted_at) &&
+        Number.isFinite(syncedAtMs) && Number.isFinite(deletedAtMs) && syncedAtMs > deletedAtMs;
+
+      if (local && (!local.deleted_at || resyncedAfterDelete)) {
+        let changed = false;
+        if (resyncedAfterDelete) {
+          local.deleted_at = undefined;
+          if (row.status && local.status !== row.status) local.status = row.status;
+          changed = true;
+        }
         const fields = ['full_name', 'gender', 'dob', 'passport_ic', 'weight', 'height',
           'email', 'phone', 'club_id', 'emergency_contact_name',
           'emergency_contact_phone', 'nationality_code'] as const;
-        let changed = false;
         for (const field of fields) {
           if (Object.hasOwn(row, field) && local[field] !== row[field]) {
             Object.assign(local, { [field]: row[field] });

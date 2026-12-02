@@ -91,3 +91,14 @@ it('loads 11 new athletes and seven updates to existing registration numbers exa
   expect(snapshot.participants).toContainEqual(expect.objectContaining({ registration_no: 'REG-6' }));
   expect(await refreshScmsIntake(snapshot, client)).toBe(0);
 });
+
+it('restores a locally deleted SCMS athlete when re-transferred after deletion', async () => {
+  const { snapshot, client } = fixture([{ ...athlete, status: 'Pending', weight: 64 }]);
+  const local = { ...athlete, status: 'Pending', weight: 60, deleted_at: '2026-12-01T11:35:00.000Z' };
+  snapshot.participants = [local] as unknown as TournamentDatabase['participants'];
+  expect(await refreshScmsIntake(snapshot, client, { mock: '2026-12-01T11:30:00.000Z' })).toBe(0);
+  expect(local.deleted_at).toBe('2026-12-01T11:35:00.000Z');
+  expect(await refreshScmsIntake(snapshot, client, { mock: '2026-12-02T14:30:00.000Z' })).toBe(1);
+  expect(local.deleted_at).toBeUndefined();
+  expect(local.weight).toBe(64);
+});
