@@ -832,6 +832,9 @@ export const dbOriginal = {
       return mockStore.participants.autoAssignCategory(p);
     },
     assignCategoryManually: async (participantId: string, categoryId: string, operator = 'Admin'): Promise<void> => {
+      if (activeTournamentDb) {
+        return mockStore.participants.assignCategoryManually(participantId, categoryId, operator);
+      }
       if (supabase) {
         // Delete previous mappings
         await supabase.from('participant_categories').delete().eq('participant_id', participantId);
@@ -1030,6 +1033,9 @@ export const dbOriginal = {
       return mockStore.activityLogs.list(participantId);
     },
     log: async (participantId: string | null, operatorName: string, action: string, details: string): Promise<ActivityLog> => {
+      if (activeTournamentDb) {
+        return mockStore.activityLogs.log(participantId, operatorName, action, details);
+      }
       if (supabase) {
         const isUuid = participantId && /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(participantId);
         const validParticipantId = isUuid ? participantId : null;
@@ -1038,7 +1044,10 @@ export const dbOriginal = {
           .insert([{ participant_id: validParticipantId, operator_name: operatorName, action, details }])
           .select()
           .single();
-        if (error) throw new Error(describeError(error));
+        if (error) {
+          console.warn('Supabase activityLogs.log error:', describeError(error));
+          return mockStore.activityLogs.log(participantId, operatorName, action, details);
+        }
         return data;
       }
       return mockStore.activityLogs.log(participantId, operatorName, action, details);
