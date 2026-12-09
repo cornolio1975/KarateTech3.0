@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useEffect, useState, useMemo, useRef, Suspense } from 'react';
+import React, { useEffect, useState, useMemo, useRef, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { PrintBracketView } from '@/components/PrintBracketView';
 import { db, resolveActiveTournamentDb } from '@/db/dbClient';
 import { Bout, Participant, Club, Category } from '@/db/types';
-import { Orientation, FitMode, MarginSize } from '@/utils/printScaling';
+import { Orientation, FitMode, MarginSize, printMarginMm } from '@/utils/printScaling';
 
 function PrintPreviewContent() {
   const searchParams = useSearchParams();
@@ -15,6 +15,7 @@ function PrintPreviewContent() {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [clubs, setClubs] = useState<Club[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [tournamentName, setTournamentName] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
@@ -34,6 +35,11 @@ function PrintPreviewContent() {
   const PREVIEW_ZOOM_MIN = 5;
   const PREVIEW_ZOOM_MAX = 150;
   const PREVIEW_ZOOM_STEP = 10;
+
+  const [pdf, setPdf] = useState<{ url: string; settings: string } | null>(null);
+  const [preparingPdf, setPreparingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState('');
+  const autoPrepared = useRef(false);
 
   const autoPrint = searchParams.get('autoPrint') === 'true';
 
@@ -55,6 +61,7 @@ function PrintPreviewContent() {
           db.bouts.list(),
         ]);
         if (isMounted) {
+          setTournamentName(activeTournament.tournament.name);
           setCategories(catList);
           setParticipants(pList);
           setClubs(clList);
@@ -114,18 +121,36 @@ function PrintPreviewContent() {
     return selectedCatIds.filter((_, idx) => chosenPages.has(idx + 1));
   }, [selectedCatIds, pageRangeInput]);
 
-  // Automatically trigger native print dialog when opened with autoPrint=true
+  const pdfSettings = JSON.stringify([printCatIds, orientation, fitMode, marginSize]);
+  const pdfUrl = pdf?.settings === pdfSettings ? pdf.url : null;
+
+  const preparePdf = useCallback(async () => {
+    const sheets = Array.from(previewViewport.current?.querySelectorAll<HTMLElement>('[data-pdf-sheet]') ?? []);
+    if (!sheets.length) return;
+    setPreparingPdf(true);
+    setPdfError('');
+    try {
+      const { exportBracketPdf } = await import('@/utils/exportBracketPdf');
+      const file = await exportBracketPdf(sheets, orientation !== 'portrait', printMarginMm[marginSize]);
+      setPdf({ url: URL.createObjectURL(file), settings: pdfSettings });
+    } catch (error) {
+      console.error('Could not export draw sheets:', error);
+      setPdfError('Could not create the PDF. Try again.');
+    } finally {
+      setPreparingPdf(false);
+    }
+  }, [marginSize, orientation, pdfSettings]);
+
   useEffect(() => {
-    if (!canPrint || printCatIds.length === 0 || !autoPrint) return;
-    let frame = 0;
-    const timer = window.setTimeout(() => {
-      frame = window.requestAnimationFrame(() => window.print());
-    }, 500);
-    return () => {
-      window.clearTimeout(timer);
-      window.cancelAnimationFrame(frame);
-    };
-  }, [canPrint, printCatIds, autoPrint]);
+    if (!pdf) return;
+    return () => URL.revokeObjectURL(pdf.url);
+  }, [pdf]);
+
+  useEffect(() => {
+    if (!canPrint || !autoPrint || autoPrepared.current) return;
+    autoPrepared.current = true;
+    void preparePdf();
+  }, [canPrint, autoPrint, preparePdf]);
 
   // Measure the paper's unzoomed width and keep zoom overflow inside the preview.
   useEffect(() => {
@@ -178,7 +203,7 @@ function PrintPreviewContent() {
             Print Preview
           </div>
           
-          <div className="order-3 flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded bg-slate-800 p-2 text-sm">
+          <fieldset disabled={preparingPdf} className="order-3 flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded bg-slate-800 p-2 text-sm">
             <div className="flex items-center gap-2">
               <label htmlFor="print-fitMode" className="text-slate-300">Fit:</label>
               <select id="print-fitMode" value={fitMode} onChange={e => setFitMode(e.target.value as FitMode)} className="bg-slate-700 text-white rounded p-1 text-base sm:text-sm border-none focus:ring-2 focus:ring-blue-500 outline-none">
@@ -218,7 +243,7 @@ function PrintPreviewContent() {
               />
               <span className="text-slate-400 text-xs whitespace-nowrap">of {selectedCatIds.length}</span>
             </div>
-          </div>
+          </fieldset>
         </div>
         <div className="order-2 flex gap-2">
           <button 
@@ -227,15 +252,23 @@ function PrintPreviewContent() {
           >
             Close
           </button>
-          <button 
-            onClick={() => window.print()} 
-            className="px-3 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded text-sm font-bold shadow transition-colors flex items-center gap-2"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
-            Print / Save PDF
-          </button>
+          {pdfUrl ? (
+            <a href={pdfUrl} target="_blank" rel="noopener" className="rounded bg-blue-600 px-3 py-2 text-sm font-bold hover:bg-blue-500">
+              Open / Print PDF
+            </a>
+          ) : (
+            <button
+              onClick={preparePdf}
+              disabled={preparingPdf || printCatIds.length === 0}
+              className="rounded bg-blue-600 px-3 py-2 text-sm font-bold hover:bg-blue-500 disabled:opacity-60"
+            >
+              {preparingPdf ? 'Preparing PDF…' : 'Save PDF'}
+            </button>
+          )}
         </div>
       </div>
+
+      {pdfError && <p role="alert" className="bg-red-50 px-3 py-2 text-red-900">{pdfError}</p>}
 
       {/* Pages Container - Push down below toolbar */}
       <div ref={previewViewport} className="overflow-x-auto pt-3 pb-24 print:overflow-visible print:pt-0 print:pb-0 print:block">
@@ -274,6 +307,7 @@ function PrintPreviewContent() {
                 clubs={clubs}
                 categories={categories}
                 selectedCatId={catId}
+                tournamentName={tournamentName}
                 orientation={orientation}
                 fitMode={fitMode}
                 marginSize={marginSize}
