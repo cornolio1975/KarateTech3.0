@@ -161,7 +161,7 @@ export function getActiveTournamentIdSync(): string | null {
   return null;
 }
 
-const resolveActiveTournamentDb = async (): Promise<TournamentDatabase | null> => {
+export const resolveActiveTournamentDb = async (): Promise<TournamentDatabase | null> => {
   const activeDb = dbManager.getActiveTournament();
   if (activeDb?.tournament?.id) {
     return activeDb;
