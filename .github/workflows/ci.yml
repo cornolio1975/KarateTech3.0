@@ -1,0 +1,42 @@
+name: CI Validation (Test, Typecheck, Lint, Build)
+
+on:
+  push:
+    branches:
+      - feature/wireless-kumite-controller-v1
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies from lockfile
+        run: npm ci
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Run automated test suite
+        run: npm run test
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Production server build verification
+        run: npm run build:hostinger
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_placeholder
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_placeholder
