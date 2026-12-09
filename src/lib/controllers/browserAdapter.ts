@@ -1,17 +1,26 @@
-import type { HardwareAdapter } from './gesture';
+import type { ExtendedDeviceInfo, ExtendedHardwareAdapter } from './adapters';
 
 /** Session-local handles only; never use these as persistent judge identities. */
-export class BrowserGamepadAdapter implements HardwareAdapter {
+export class BrowserGamepadAdapter implements ExtendedHardwareAdapter {
+  readonly kind = 'gamepad' as const;
   private devices = new Map<number, { handle: string; id: string }>();
   private generation = 0;
   private invalidate = (event: GamepadEvent) => { this.devices.delete(event.gamepad.index); };
   constructor() {
-    window.addEventListener('gamepadconnected', this.invalidate);
-    window.addEventListener('gamepaddisconnected', this.invalidate);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('gamepadconnected', this.invalidate);
+      window.addEventListener('gamepaddisconnected', this.invalidate);
+    }
   }
   private scan(): Map<string, Gamepad> {
     const result = new Map<string, Gamepad>();
-    if (document.visibilityState !== 'visible' || !document.hasFocus() || !navigator.getGamepads) {
+    if (
+      typeof document === 'undefined' ||
+      typeof navigator === 'undefined' ||
+      document.visibilityState !== 'visible' ||
+      !document.hasFocus() ||
+      !navigator.getGamepads
+    ) {
       this.devices.clear();
       return result;
     }
@@ -21,7 +30,7 @@ export class BrowserGamepadAdapter implements HardwareAdapter {
       seen.add(pad.index);
       let entry = this.devices.get(pad.index);
       if (!entry || entry.id !== pad.id) {
-        entry = {handle: 'gamepad-session-' + (++this.generation), id: pad.id};
+        entry = { handle: 'gamepad-session-' + (++this.generation), id: pad.id };
         this.devices.set(pad.index, entry);
       }
       result.set(entry.handle, pad);
@@ -34,9 +43,26 @@ export class BrowserGamepadAdapter implements HardwareAdapter {
     const pad = this.scan().get(device);
     return pad ? Array.from(pad.buttons, b => b.value) : null;
   }
+  getDeviceInfo(device: string): ExtendedDeviceInfo | null {
+    const pad = this.scan().get(device);
+    if (!pad) return null;
+    return {
+      handle: device,
+      id: pad.id,
+      adapterKind: this.kind,
+      index: pad.index,
+      mapping: pad.mapping || 'unknown',
+      buttonsCount: pad.buttons.length,
+      axesCount: pad.axes.length,
+      batterySupported: false,
+      connected: pad.connected,
+    };
+  }
   dispose(): void {
-    window.removeEventListener('gamepadconnected', this.invalidate);
-    window.removeEventListener('gamepaddisconnected', this.invalidate);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('gamepadconnected', this.invalidate);
+      window.removeEventListener('gamepaddisconnected', this.invalidate);
+    }
     this.devices.clear();
   }
 }
