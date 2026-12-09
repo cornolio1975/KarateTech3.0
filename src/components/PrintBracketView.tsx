@@ -11,6 +11,7 @@ interface PrintBracketViewProps {
   clubs: Club[];
   categories: Category[];
   selectedCatId: string | null;
+  tournamentName: string;
   orientation?: Orientation;
   fitMode?: FitMode;
   marginSize?: MarginSize;
@@ -22,11 +23,12 @@ export const PrintBracketView: React.FC<PrintBracketViewProps> = ({
   clubs,
   categories,
   selectedCatId,
+  tournamentName,
   orientation = 'auto',
   fitMode = 'auto',
   marginSize = 'normal'
 }) => {
-  const { tournamentName, logoUrl } = useTournament();
+  const { logoUrl } = useTournament();
 
   const selectedCategory = categories.find((c) => c.id === selectedCatId);
   const categoryBouts = bouts.filter((b) => b.category_id === selectedCatId);
@@ -55,7 +57,7 @@ export const PrintBracketView: React.FC<PrintBracketViewProps> = ({
     
     const competitorCount = categoryParticipantCount || 8; // fallback
     
-    return calculatePrintDimensions(competitorCount, maxRound, isRoundRobin, orientation, fitMode, marginSize);
+    return calculatePrintDimensions(competitorCount, maxRound, isRoundRobin, orientation, fitMode, marginSize, categoryBouts.length);
   }, [categoryBouts, selectedCategory, orientation, fitMode, marginSize, categoryParticipantCount]);
 
   if (!selectedCategory || !dimensions) {
@@ -135,6 +137,7 @@ export const PrintBracketView: React.FC<PrintBracketViewProps> = ({
 
   return (
     <div
+      data-pdf-sheet
       className="print-bracket-page print-container bg-white text-black p-1 print:p-0 flex flex-col"
       style={{ width: bracketWidth + 8, WebkitTextSizeAdjust: 'none', textSizeAdjust: 'none' }}
     >
@@ -152,7 +155,7 @@ export const PrintBracketView: React.FC<PrintBracketViewProps> = ({
             <div style={{ fontFamily: "'Montserrat', sans-serif", fontWeight: 900, fontSize: '0.85rem', lineHeight: 1, letterSpacing: '0.01em' }}>
               <span style={{ color: '#b91c2e' }}>Karate</span>
               <span style={{ color: '#38bdf8' }}>Tech</span>
-              <span style={{ color: '#111827', marginLeft: '3px', fontSize: '0.75rem' }}>2.0</span>
+              <span style={{ color: '#111827', marginLeft: '3px', fontSize: '0.75rem' }}>3.0</span>
               <span style={{ color: '#64748b', fontSize: '0.55rem', marginLeft: '2px', verticalAlign: 'super' }}>©</span>
             </div>
             <div style={{ fontSize: '6px', color: '#64748b', fontWeight: 700, letterSpacing: '0.15em', textTransform: 'uppercase', marginTop: '1px', lineHeight: 1 }}>
