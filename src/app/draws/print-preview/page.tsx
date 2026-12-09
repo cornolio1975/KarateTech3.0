@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useMemo, useRef, useCallback, Suspense } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useMemo, useRef, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { PrintBracketView } from '@/components/PrintBracketView';
 import { db, resolveActiveTournamentDb } from '@/db/dbClient';
@@ -152,26 +152,28 @@ function PrintPreviewContent() {
     void preparePdf();
   }, [canPrint, autoPrint, preparePdf]);
 
-  // Measure the paper's unzoomed width and keep zoom overflow inside the preview.
-  useEffect(() => {
+  // Fit from the paper's declared size. Measuring an already zoomed element
+  // can feed Safari's rounding back into the next zoom calculation.
+  useLayoutEffect(() => {
     const viewport = previewViewport.current;
-    if (!canPrint || !viewport) return;
+    const sheet = viewport?.querySelector<HTMLElement>('[data-pdf-sheet]');
+    const paperWidth = Number.parseFloat(sheet?.style.width ?? '');
+    if (!canPrint || !viewport || !Number.isFinite(paperWidth) || paperWidth <= 0) return;
 
-    function fitToWidth() {
-      if (!viewport) return;
-      const pages = Array.from(viewport.querySelectorAll<HTMLElement>('.print-preview-page-shell'));
-      const widestPage = Math.max(...pages.map(page => page.offsetWidth), 0);
-      const availableWidth = viewport.clientWidth - 24;
-      if (widestPage > 0 && availableWidth > 0) {
-        setFitPreviewZoom(Math.max(PREVIEW_ZOOM_MIN, Math.min(100, Math.floor(100 * availableWidth / widestPage))));
-      }
+    let lastWidth = 0;
+    function fitToWidth(width: number) {
+      const availableWidth = Math.floor(width) - 24;
+      if (availableWidth <= 0 || availableWidth === lastWidth) return;
+      lastWidth = availableWidth;
+      const percent = Math.floor(100 * availableWidth / paperWidth);
+      setFitPreviewZoom(Math.max(PREVIEW_ZOOM_MIN, Math.min(100, percent)));
     }
 
-    const observer = new ResizeObserver(fitToWidth);
+    fitToWidth(viewport.clientWidth);
+    const observer = new ResizeObserver(([entry]) => fitToWidth(entry.contentRect.width));
     observer.observe(viewport);
-    fitToWidth();
     return () => observer.disconnect();
-  }, [canPrint, printCatIds, orientation, fitMode, marginSize]);
+  }, [canPrint, printCatIds.length, orientation, marginSize]);
 
   if (loading) {
     return (
@@ -271,7 +273,7 @@ function PrintPreviewContent() {
       {pdfError && <p role="alert" className="bg-red-50 px-3 py-2 text-red-900">{pdfError}</p>}
 
       {/* Pages Container - Push down below toolbar */}
-      <div ref={previewViewport} className="overflow-x-auto pt-3 pb-24 print:overflow-visible print:pt-0 print:pb-0 print:block">
+      <div ref={previewViewport} className="w-full min-w-0 overflow-x-auto pt-3 pb-24 [contain:inline-size] print:[contain:none] print:overflow-visible print:pt-0 print:pb-0 print:block">
         {/* Use `zoom` (not `transform`) for on-screen scaling — `transform` creates a print
             fragmentation boundary in Chrome that collapses multi-page output into one page. */}
         <style dangerouslySetInnerHTML={{ __html: `
