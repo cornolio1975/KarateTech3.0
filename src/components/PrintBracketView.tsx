@@ -101,14 +101,13 @@ export const PrintBracketView: React.FC<PrintBracketViewProps> = ({
         max-height: none !important;
         overflow: hidden !important;
       }
-      .sportdata-header {
-        display: none !important;
-      }
-      .print-bracket-scroll {
-        top: 0 !important;
-        height: 100% !important;
-        overflow: visible !important;
-      }
+    }
+    .print-bracket-page .sportdata-header {
+      display: none !important;
+    }
+    .print-bracket-page .print-bracket-scroll {
+      top: 0 !important;
+      height: 100% !important;
     }
     .print-bracket-page, .print-bracket-page * {
       -webkit-print-color-adjust: exact !important;
@@ -131,8 +130,14 @@ export const PrintBracketView: React.FC<PrintBracketViewProps> = ({
     }
   `;
 
+  const bracketWidth = dimensions.bracketBaseWidthPx * dimensions.scaleFactor;
+  const bracketHeight = dimensions.bracketBaseHeightPx * dimensions.scaleFactor;
+
   return (
-    <div className="print-bracket-page print-container bg-white text-black p-3 print:p-0 flex flex-col justify-between w-full h-full">
+    <div
+      className="print-bracket-page print-container bg-white text-black p-1 print:p-0 flex flex-col"
+      style={{ width: bracketWidth + 8, WebkitTextSizeAdjust: 'none', textSizeAdjust: 'none' }}
+    >
       <style dangerouslySetInnerHTML={{ __html: printCss }} />
 
       {/* 1. Header (Fixed Size, doesn't scale with bracket) */}
@@ -179,15 +184,15 @@ export const PrintBracketView: React.FC<PrintBracketViewProps> = ({
 
       {/* 3. Scaled Bracket Canvas */}
       <div 
-        className="mx-auto overflow-hidden flex-shrink-0 flex items-center justify-center"
+        className="mx-auto relative overflow-hidden shrink-0"
         style={{
-          width: `${dimensions.bracketBaseWidthPx * dimensions.scaleFactor}px`,
-          height: `${dimensions.bracketBaseHeightPx * dimensions.scaleFactor}px`,
+          width: bracketWidth,
+          height: bracketHeight,
         }}
       >
         {/* The inner container renders at full size, but scales down to fit exactly into the outer boundary */}
         <div 
-          className="origin-top-left"
+          className="absolute left-0 top-0 origin-top-left"
           style={{
             width: `${dimensions.bracketBaseWidthPx}px`,
             height: `${dimensions.bracketBaseHeightPx}px`,
