@@ -92,16 +92,9 @@ export function calculatePrintDimensions(
   const scaleX = availableWidth / baseWidth;
   const scaleY = availableHeight / baseHeight;
   
-  let scaleFactor = Math.min(scaleX, scaleY);
-
-  if (prefFitMode === 'actual') {
-    scaleFactor = 1.0;
-  } else if (prefFitMode === 'width') {
-    scaleFactor = scaleX;
-  } else {
-    // 'auto' mode - strictly fit within single page boundaries
-    scaleFactor = Math.min(scaleX, scaleY);
-  }
+  // Both fit modes must stay within the page. Actual Size also caps enlargement.
+  const maxPageScale = Math.min(scaleX, scaleY);
+  const scaleFactor = prefFitMode === 'actual' ? Math.min(1, maxPageScale) : maxPageScale;
 
   // Stretch base dimensions so the bracket utilizes 100% of printable space
   const finalBaseWidth = availableWidth / scaleFactor;
