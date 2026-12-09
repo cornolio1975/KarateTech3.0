@@ -3,6 +3,8 @@ export type Orientation = 'portrait' | 'landscape' | 'auto';
 export type FitMode = 'auto' | 'actual' | 'width';
 export type MarginSize = 'narrow' | 'normal' | 'wide';
 
+export const printMarginMm: Record<MarginSize, number> = { narrow: 5, normal: 8, wide: 12 };
+
 export interface PrintDimensions {
   paperSize: PaperSize;
   orientation: 'portrait' | 'landscape'; // Resolved orientation
@@ -28,13 +30,11 @@ export function calculatePrintDimensions(
   isRoundRobin: boolean,
   prefOrientation: Orientation = 'auto',
   prefFitMode: FitMode = 'auto',
-  prefMargin: MarginSize = 'normal'
+  prefMargin: MarginSize = 'normal',
+  roundRobinBoutCount = 0
 ): PrintDimensions {
   
-  // Resolve Margin in mm (tuned for zero overflow)
-  let marginMm = 8;
-  if (prefMargin === 'narrow') marginMm = 5;
-  if (prefMargin === 'wide') marginMm = 12;
+  const marginMm = printMarginMm[prefMargin];
 
   const paperSize: PaperSize = 'A4';
   // Karate draw brackets expand horizontally: default orientation is landscape
@@ -65,7 +65,7 @@ export function calculatePrintDimensions(
 
   if (isRoundRobin) {
     const bracketBaseWidthPx = 1050;
-    const bracketBaseHeightPx = 680;
+    const bracketBaseHeightPx = Math.max(680, 75 + 115 * roundRobinBoutCount);
     const scaleFactor = Math.min(
       1,
       availableWidth / bracketBaseWidthPx,

@@ -159,9 +159,9 @@ export const SportdataBracket: React.FC<SportdataBracketProps> = ({
         </div>
 
         {/* Contents Grid */}
-        <div className="flex-1 p-4 grid grid-cols-1 lg:grid-cols-12 gap-6 overflow-y-auto max-h-[600px]">
+        <div className={`flex-1 p-4 grid gap-6 ${hideZoomControls ? "grid-cols-12 items-start" : "grid-cols-1 lg:grid-cols-12 overflow-y-auto max-h-[600px]"}`}>
           {/* Standings Table */}
-          <div className="lg:col-span-7 space-y-4">
+          <div className={`space-y-4 ${hideZoomControls ? "col-span-7" : "lg:col-span-7"}`}>
             <h3 className="text-xs font-black uppercase tracking-wider text-primary flex items-center gap-1">
               🏆 Standings Table
             </h3>
@@ -249,11 +249,11 @@ export const SportdataBracket: React.FC<SportdataBracketProps> = ({
           </div>
 
           {/* Match Order List */}
-          <div className="lg:col-span-5 space-y-4">
+          <div className={`space-y-4 ${hideZoomControls ? "col-span-5" : "lg:col-span-5"}`}>
             <h3 className="text-xs font-black uppercase tracking-wider text-primary flex items-center gap-1">
               🥋 Match List
             </h3>
-            <div className="space-y-3 max-h-[500px] overflow-y-auto pr-1">
+            <div className={`space-y-3 pr-1 ${hideZoomControls ? "" : "max-h-[500px] overflow-y-auto"}`}>
               {categoryBouts
                 .sort((a, b) => a.bout_no - b.bout_no)
                 .map((b) => {
@@ -391,7 +391,7 @@ export const SportdataBracket: React.FC<SportdataBracketProps> = ({
   // 4. Horizontal Spacing calculations
   const getX = (round: number) => (round - 1) * (80 / R);
   const W_card = Math.min(18, 70 / R); // percentage card width
-  const X_champion = 85;
+  const X_champion = hideZoomControls ? Math.min(85, 98 - W_card) : 85;
 
   // 5. Standings calculation - Auto updates all winner names (1st, 2nd, 3rd, 3rd) as matches finish
   const getStandings = () => {
@@ -527,7 +527,7 @@ export const SportdataBracket: React.FC<SportdataBracketProps> = ({
 
     return (
       <div
-        className={`h-[28px] w-full border flex items-stretch select-none overflow-hidden ${bgBox}`}
+        className={`w-full border flex items-stretch select-none overflow-hidden ${hideZoomControls ? "min-h-[28px]" : "h-[28px]"} ${bgBox}`}
         style={{ borderWidth: "1px" }}
       >
         {/* Red / Blue Block */}
@@ -538,7 +538,7 @@ export const SportdataBracket: React.FC<SportdataBracketProps> = ({
           {flag && <span className="text-[10px] shrink-0">{flag}</span>}
           <div className="min-w-0 flex-1 leading-[1.1]">
             <span
-              className={`block truncate text-[10px] font-bold uppercase tracking-tight ${isWinner ? "underline" : ""} ${textPrimary}`}
+              className={`block text-[10px] font-bold uppercase tracking-tight ${hideZoomControls ? "whitespace-normal break-words" : "truncate"} ${isWinner ? "underline" : ""} ${textPrimary}`}
               style={{ fontFamily: "Arial, sans-serif" }}
             >
               {comp.full_name}
@@ -993,7 +993,7 @@ export const SportdataBracket: React.FC<SportdataBracketProps> = ({
                     <span className="text-[11px] shrink-0">🏆</span>
                     <div className="min-w-0 flex-1 leading-tight">
                       <span
-                        className={`block truncate text-[10px] font-black uppercase tracking-wide text-amber-500`}
+                        className={`block text-[10px] font-black uppercase tracking-wide text-amber-500 ${hideZoomControls ? "whitespace-normal break-words" : "truncate"}`}
                       >
                         {championPlayer.full_name}
                       </span>
@@ -1024,7 +1024,8 @@ export const SportdataBracket: React.FC<SportdataBracketProps> = ({
             <div
               style={{
                 position: "absolute",
-                left: `calc(${X_champion}% - 75px)`,
+                left: hideZoomControls ? undefined : `calc(${X_champion}% - 75px)`,
+                right: hideZoomControls ? "2%" : undefined,
                 top: `calc(${yChampion}% + 8px)`,
                 minWidth: "190px",
                 maxWidth: "230px",
@@ -1066,7 +1067,7 @@ export const SportdataBracket: React.FC<SportdataBracketProps> = ({
                             </span>
                           )}
                         </div>
-                        <div className="text-[7px] font-bold text-black shrink-0 text-right pl-1 whitespace-nowrap">
+                        <div className={`text-[7px] font-bold text-black shrink-0 text-right pl-1 ${hideZoomControls ? "max-w-[45%] break-words" : "whitespace-nowrap"}`}>
                           {comp ? (
                             compClub?.name || "Independent"
                           ) : (
@@ -1131,8 +1132,8 @@ export const SportdataBracket: React.FC<SportdataBracketProps> = ({
               </div>
             )}
 
-            {/* 7. Official Company Footer Notice */}
-            <div
+            {/* The official draw sheet supplies its own footer. */}
+            {!hideZoomControls && <div
               style={{
                 position: "absolute",
                 left: "20px",
@@ -1143,7 +1144,7 @@ export const SportdataBracket: React.FC<SportdataBracketProps> = ({
               }`}
             >
               © KarateTech Tournament Management System • SP SportData Solution • Precision · Speed · Results • All Rights Reserved
-            </div>
+            </div>}
           </div>
         </div>
       </div>
