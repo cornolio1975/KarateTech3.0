@@ -66,7 +66,6 @@ export const ROUTES = {
   kataBoard:          '/dashboard/kata-scoreboard',
   // New KT 3.0 dedicated scoring pages (Phases 9-11)
   wirelessClickers:   '/scoring/wireless-clickers',
-  judgePanel:         '/scoring/judge-panel',
   refereeConsole:     '/scoring/referee',
   scoreSupervisor:    '/scoring/supervisor',
   timer:              '/scoring/timer',
@@ -276,12 +275,6 @@ export const NAV_MODULES: NavModule[] = [
             badge: 'Kumite',
             badgeColor: 'blue',
             roles: ['Superadmin', 'Admin', 'Co-Admin'],
-          },
-          {
-            id: 'judge-panel',
-            label: 'Judge Panel',
-            iconName: 'AlignJustify',
-            path: ROUTES.judgePanel,
           },
           {
             id: 'referee-console',
