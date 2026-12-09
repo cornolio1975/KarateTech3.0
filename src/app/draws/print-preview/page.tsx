@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useMemo, Suspense } from 'react';
+import React, { useEffect, useState, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { PrintBracketView } from '@/components/PrintBracketView';
 import { db, resolveActiveTournamentDb } from '@/db/dbClient';
@@ -27,8 +27,11 @@ function PrintPreviewContent() {
   const [pageRangeInput, setPageRangeInput] = useState('');
 
   // On-screen preview zoom only — does not affect the actual printed/PDF page size
-  const [previewZoom, setPreviewZoom] = useState(100);
-  const PREVIEW_ZOOM_MIN = 40;
+  const [fitPreviewZoom, setFitPreviewZoom] = useState(100);
+  const [manualPreviewZoom, setManualPreviewZoom] = useState<number | null>(null);
+  const previewViewport = useRef<HTMLDivElement>(null);
+  const previewZoom = manualPreviewZoom ?? fitPreviewZoom;
+  const PREVIEW_ZOOM_MIN = 5;
   const PREVIEW_ZOOM_MAX = 150;
   const PREVIEW_ZOOM_STEP = 10;
 
@@ -124,25 +127,26 @@ function PrintPreviewContent() {
     };
   }, [canPrint, printCatIds, autoPrint]);
 
-  // Fit the largest preview page inside the available viewport in both dimensions.
+  // Measure the paper's unzoomed width and keep zoom overflow inside the preview.
   useEffect(() => {
-    if (!canPrint || printCatIds.length === 0) return;
+    const viewport = previewViewport.current;
+    if (!canPrint || !viewport) return;
 
-    const frame = window.requestAnimationFrame(() => {
-      const pages = Array.from(document.querySelectorAll<HTMLElement>('.print-preview-page-shell'));
-      const tallestPage = Math.max(...pages.map(page => page.offsetHeight), 0);
+    function fitToWidth() {
+      if (!viewport) return;
+      const pages = Array.from(viewport.querySelectorAll<HTMLElement>('.print-preview-page-shell'));
       const widestPage = Math.max(...pages.map(page => page.offsetWidth), 0);
-      const availableHeight = window.innerHeight - 150;
-      const availableWidth = window.innerWidth - 32;
-      if (tallestPage > 0 && widestPage > 0 && availableHeight > 0 && availableWidth > 0) {
-        const heightZoom = (availableHeight / tallestPage) * 100;
-        const widthZoom = (availableWidth / widestPage) * 100;
-        setPreviewZoom(Math.min(PREVIEW_ZOOM_MAX, Math.max(PREVIEW_ZOOM_MIN, Math.floor(Math.min(heightZoom, widthZoom)))));
+      const availableWidth = viewport.clientWidth - 24;
+      if (widestPage > 0 && availableWidth > 0) {
+        setFitPreviewZoom(Math.max(PREVIEW_ZOOM_MIN, Math.min(100, Math.floor(100 * availableWidth / widestPage))));
       }
-    });
+    }
 
-    return () => window.cancelAnimationFrame(frame);
-  }, [canPrint, printCatIds.length]);
+    const observer = new ResizeObserver(fitToWidth);
+    observer.observe(viewport);
+    fitToWidth();
+    return () => observer.disconnect();
+  }, [canPrint, printCatIds, orientation, fitMode, marginSize]);
 
   if (loading) {
     return (
@@ -168,16 +172,16 @@ function PrintPreviewContent() {
     <div className="min-h-screen bg-gray-200 print:bg-white pb-10 print:pb-0">
       
       {/* Floating Toolbar (Hidden during actual printing) */}
-      <div className="print:hidden fixed top-0 left-0 right-0 z-50 flex items-center justify-between bg-slate-900 text-white px-6 py-3 shadow-lg overflow-x-auto">
-        <div className="flex items-center gap-6">
-          <div className="font-bold whitespace-nowrap">
-            📄 Tournament Print Preview
+      <div className="print:hidden sticky top-0 z-50 flex flex-wrap items-center justify-between gap-2 bg-slate-900 text-white px-3 py-2 shadow-lg">
+        <div className="contents">
+          <div className="order-1 font-bold text-sm sm:text-base">
+            Print Preview
           </div>
           
-          <div className="flex items-center gap-4 text-sm bg-slate-800 p-2 rounded shrink-0">
+          <div className="order-3 flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded bg-slate-800 p-2 text-sm">
             <div className="flex items-center gap-2">
-              <label className="text-slate-300">Fit:</label>
-              <select value={fitMode} onChange={e => setFitMode(e.target.value as FitMode)} className="bg-slate-700 text-white rounded p-1 border-none focus:ring-2 focus:ring-blue-500 outline-none">
+              <label htmlFor="print-fitMode" className="text-slate-300">Fit:</label>
+              <select id="print-fitMode" value={fitMode} onChange={e => setFitMode(e.target.value as FitMode)} className="bg-slate-700 text-white rounded p-1 text-base sm:text-sm border-none focus:ring-2 focus:ring-blue-500 outline-none">
                 <option value="auto">Auto Fit A4</option>
                 <option value="width">Fit Width</option>
                 <option value="actual">Actual Size</option>
@@ -185,8 +189,8 @@ function PrintPreviewContent() {
             </div>
             
             <div className="flex items-center gap-2">
-              <label className="text-slate-300">Orientation:</label>
-              <select value={orientation} onChange={e => setOrientation(e.target.value as Orientation)} className="bg-slate-700 text-white rounded p-1 border-none focus:ring-2 focus:ring-blue-500 outline-none">
+              <label htmlFor="print-orientation" className="text-slate-300">Orientation:</label>
+              <select id="print-orientation" value={orientation} onChange={e => setOrientation(e.target.value as Orientation)} className="bg-slate-700 text-white rounded p-1 text-base sm:text-sm border-none focus:ring-2 focus:ring-blue-500 outline-none">
                 <option value="auto">Auto</option>
                 <option value="portrait">Portrait</option>
                 <option value="landscape">Landscape</option>
@@ -194,37 +198,38 @@ function PrintPreviewContent() {
             </div>
 
             <div className="flex items-center gap-2">
-              <label className="text-slate-300">Margins:</label>
-              <select value={marginSize} onChange={e => setMarginSize(e.target.value as MarginSize)} className="bg-slate-700 text-white rounded p-1 border-none focus:ring-2 focus:ring-blue-500 outline-none">
+              <label htmlFor="print-marginSize" className="text-slate-300">Margins:</label>
+              <select id="print-marginSize" value={marginSize} onChange={e => setMarginSize(e.target.value as MarginSize)} className="bg-slate-700 text-white rounded p-1 text-base sm:text-sm border-none focus:ring-2 focus:ring-blue-500 outline-none">
                 <option value="narrow">Narrow (5mm)</option>
                 <option value="normal">Normal (8mm)</option>
                 <option value="wide">Wide (12mm)</option>
               </select>
             </div>
             <div className="flex items-center gap-2">
-              <label className="text-slate-300">Pages:</label>
+              <label htmlFor="print-pageRangeInput" className="text-slate-300">Pages:</label>
               <input
+                id="print-pageRangeInput"
                 type="text"
                 value={pageRangeInput}
                 onChange={e => setPageRangeInput(e.target.value)}
                 placeholder={`All (1-${selectedCatIds.length})`}
                 title='Custom page selection, e.g. "1-3,5" — auto-loads only those pages'
-                className="w-28 bg-slate-700 text-white rounded p-1 border-none focus:ring-2 focus:ring-blue-500 outline-none placeholder:text-slate-400"
+                className="w-28 bg-slate-700 text-white rounded p-1 text-base sm:text-sm border-none focus:ring-2 focus:ring-blue-500 outline-none placeholder:text-slate-400"
               />
               <span className="text-slate-400 text-xs whitespace-nowrap">of {selectedCatIds.length}</span>
             </div>
           </div>
         </div>
-        <div className="flex gap-3">
+        <div className="order-2 flex gap-2">
           <button 
             onClick={() => window.close()} 
-            className="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded text-sm font-semibold transition-colors"
+            className="px-3 py-2 bg-slate-700 hover:bg-slate-600 rounded text-sm font-semibold transition-colors"
           >
             Close
           </button>
           <button 
             onClick={() => window.print()} 
-            className="px-6 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded text-sm font-bold shadow transition-colors flex items-center gap-2"
+            className="px-3 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded text-sm font-bold shadow transition-colors flex items-center gap-2"
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
             Print / Save PDF
@@ -233,17 +238,16 @@ function PrintPreviewContent() {
       </div>
 
       {/* Pages Container - Push down below toolbar */}
-      <div className="pt-16 pb-24 print:pt-0 print:pb-0 print:block">
+      <div ref={previewViewport} className="overflow-x-auto pt-3 pb-24 print:overflow-visible print:pt-0 print:pb-0 print:block">
         {/* Use `zoom` (not `transform`) for on-screen scaling — `transform` creates a print
             fragmentation boundary in Chrome that collapses multi-page output into one page. */}
         <style dangerouslySetInnerHTML={{ __html: `
           @media print {
             html, body { overflow: visible !important; }
-            #print-preview-zoom-wrapper { zoom: 1 !important; }
-            .print-preview-page-shell { overflow: visible !important; }
+            .print-preview-page-shell { zoom: 1 !important; overflow: visible !important; }
           }
         ` }} />
-        <div id="print-preview-zoom-wrapper" style={{ zoom: previewZoom / 100 } as React.CSSProperties}>
+        <div className="min-w-full w-max px-3 print:w-auto print:px-0">
         {printCatIds.length === 0 && (
           <p className="print:hidden text-center text-slate-500 py-16">No pages match &quot;{pageRangeInput}&quot;. Try a range like 1-3 or a comma list like 1,3,5.</p>
         )}
@@ -254,9 +258,10 @@ function PrintPreviewContent() {
               Page {index + 1} of {printCatIds.length}
             </p>
             <div 
-              className="print-preview-page-shell relative mx-auto shadow-2xl print:shadow-none print:border-none print:max-w-none print:!w-full max-w-[95vw] border border-slate-200 bg-white print:block print:m-0 print:p-0"
+              className="print-preview-page-shell relative mx-auto w-max shadow-2xl ring-1 ring-slate-200 print:shadow-none print:ring-0 print:!w-full bg-white print:block print:m-0 print:p-0"
               style={{
                 boxSizing: 'border-box',
+                zoom: previewZoom / 100,
                 breakInside: 'avoid',
                 pageBreakInside: 'avoid',
                 breakAfter: index < printCatIds.length - 1 ? 'page' : 'auto',
@@ -291,7 +296,7 @@ function PrintPreviewContent() {
       {/* Floating Zoom Control (Screen only) */}
       <div className="print:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 bg-slate-900 text-white px-4 py-2 rounded-full shadow-lg">
         <button
-          onClick={() => setPreviewZoom(z => Math.max(PREVIEW_ZOOM_MIN, z - PREVIEW_ZOOM_STEP))}
+          onClick={() => setManualPreviewZoom(Math.max(PREVIEW_ZOOM_MIN, previewZoom - PREVIEW_ZOOM_STEP))}
           disabled={previewZoom <= PREVIEW_ZOOM_MIN}
           title="Reduce preview size"
           className="w-7 h-7 flex items-center justify-center rounded-full bg-slate-700 hover:bg-slate-600 disabled:opacity-40 font-bold cursor-pointer"
@@ -300,7 +305,7 @@ function PrintPreviewContent() {
         </button>
         <span className="text-sm font-bold w-12 text-center select-none">{previewZoom}%</span>
         <button
-          onClick={() => setPreviewZoom(z => Math.min(PREVIEW_ZOOM_MAX, z + PREVIEW_ZOOM_STEP))}
+          onClick={() => setManualPreviewZoom(Math.min(PREVIEW_ZOOM_MAX, previewZoom + PREVIEW_ZOOM_STEP))}
           disabled={previewZoom >= PREVIEW_ZOOM_MAX}
           title="Increase preview size"
           className="w-7 h-7 flex items-center justify-center rounded-full bg-slate-700 hover:bg-slate-600 disabled:opacity-40 font-bold cursor-pointer"
@@ -308,11 +313,11 @@ function PrintPreviewContent() {
           +
         </button>
         <button
-          onClick={() => setPreviewZoom(100)}
-          title="Reset to 100%"
+          onClick={() => setManualPreviewZoom(null)}
+          title="Fit preview to screen"
           className="text-xs text-slate-300 hover:text-white underline ml-1 cursor-pointer"
         >
-          Reset
+          Fit screen
         </button>
       </div>
     </div>
