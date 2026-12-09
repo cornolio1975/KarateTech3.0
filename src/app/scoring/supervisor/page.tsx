@@ -2,19 +2,15 @@
 
 import React, { useState, useEffect } from 'react';
 import { ShieldAlert, Activity, CheckCircle, Clock, FileWarning, HelpCircle, History, List } from 'lucide-react';
-import { useTournament } from '@/context/TournamentContext';
+import { useLiveScoringContext } from '@/lib/controllers/liveBoutContext';
 import PageHeader from '@/components/PageHeader';
 import { PageTabBar } from '@/components/ActionMenu';
 
 export default function ScoreSupervisorPage() {
-  const { tournamentName } = useTournament();
   const [mounted, setMounted] = useState(false);
   const [activeTab, setActiveTab] = useState('monitor');
   const [tatamiId, setTatamiId] = useState<string>('1');
-
-  // Dummy values for demonstration
-  const activeBoutId = 'live-bout-123';
-  const activeTournamentId = 'demo-tournament';
+  const { activeBoutId, activeTournamentId, hasActiveBout } = useLiveScoringContext(tatamiId);
 
   useEffect(() => {
     setMounted(true);

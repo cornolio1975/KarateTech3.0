@@ -3,18 +3,14 @@
 import React, { useState, useEffect } from 'react';
 import { ShieldAlert, Zap, AlertTriangle, ChevronLeft, Wifi, WifiOff } from 'lucide-react';
 import { recordJudgeSignal, ScoreSide, ScoreType } from '@/lib/scoringEngine';
-import { useTournament } from '@/context/TournamentContext';
+import { useLiveScoringContext } from '@/lib/controllers/liveBoutContext';
 import Link from 'next/link';
 
 export default function JudgeClickerPage() {
-  const { tournamentName } = useTournament();
   const [mounted, setMounted] = useState(false);
   const [judgeId, setJudgeId] = useState<'J1'|'J2'|'J3'|'J4'|''>('');
   const [tatamiId, setTatamiId] = useState<string>('1');
-  
-  // Dummy bout ID for demonstration (would come from live sync in reality)
-  const activeBoutId = 'live-bout-123';
-  const activeTournamentId = 'demo-tournament';
+  const { activeBoutId, activeTournamentId, hasActiveBout } = useLiveScoringContext(tatamiId);
 
   const [isConnected, setIsConnected] = useState(true);
   const [lastSignalStatus, setLastSignalStatus] = useState<'idle'|'sending'|'success'|'error'>('idle');
@@ -38,7 +34,7 @@ export default function JudgeClickerPage() {
   };
 
   const handleScore = async (side: ScoreSide, scoreType: ScoreType) => {
-    if (!judgeId || !activeBoutId) return;
+    if (!judgeId || !hasActiveBout || !activeBoutId || !activeTournamentId) return;
 
     setLastSignalStatus('sending');
     
@@ -119,6 +115,11 @@ export default function JudgeClickerPage() {
   return (
     <div className="min-h-screen bg-black text-white flex flex-col">
       {/* Header Bar */}
+      {!hasActiveBout && (
+        <div className="bg-amber-950/70 border-b border-amber-500/40 px-4 py-2 text-center text-xs font-black text-amber-300 uppercase tracking-wider">
+          No Active Bout — Wireless & Clicker Scoring Disabled
+        </div>
+      )}
       <div className="h-14 bg-[#111] border-b border-white/10 flex items-center justify-between px-4 shrink-0">
         <div className="flex items-center gap-3">
           <div className="h-8 w-8 rounded-lg bg-yellow-400/20 text-yellow-400 flex items-center justify-center font-black text-sm">

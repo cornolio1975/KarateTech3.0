@@ -10,7 +10,7 @@ import {
   Tv, Monitor, CalendarCheck, Globe,
   FileText, FolderOpen, BarChart, Users2, Building2, Download,
   UserCog, Lock, History, Database, ActivitySquare, Film, Cpu,
-  ChevronDown, LogOut, Radio,
+  ChevronDown, LogOut, Radio, Gamepad2,
 } from 'lucide-react';
 import { useTournament } from '@/context/TournamentContext';
 import { basePath } from '@/db/dbClient';
@@ -27,7 +27,7 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   MonitorPlay, Zap, Award, MousePointer2, AlignJustify, UserCheck, Target, Timer, Video,
   Tv, Monitor, CalendarCheck, Globe,
   FileText, FolderOpen, BarChart, Users2, Building2, Download,
-  UserCog, Lock, History, Database, ActivitySquare, Film, Cpu, Radio,
+  UserCog, Lock, History, Database, ActivitySquare, Film, Cpu, Radio, Gamepad2,
 };
 
 function NavIcon({ name, className }: { name: string; className?: string }) {

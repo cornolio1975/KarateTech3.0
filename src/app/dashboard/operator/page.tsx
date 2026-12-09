@@ -2063,6 +2063,9 @@ export default function OperatorConsolePage() {
             )}
           </div>
 
+          <Link href="/scoring/wireless-clickers" onClick={() => addLog('SYSTEM', 'Top Bar: Opened Wireless Clickers')} className="flex items-center gap-1 px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-white/70 hover:text-yellow-400 border border-white/10 transition text-[10px] font-bold" title="Kumite Wireless Clickers (Default OFF)">
+            <span>Wireless Clickers</span>
+          </Link>
           <button onClick={() => { loadData(); addLog('SYSTEM', 'Top Bar: Data refresh requested'); }} className="p-1.5 rounded text-white/30 hover:text-white/70 transition cursor-pointer" title="Refresh Data"><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /></button>
           <button onClick={() => { addLog('SYSTEM', 'Top Bar: Navigating to Settings'); router.push('/settings'); }} className="p-1.5 rounded text-white/30 hover:text-white/70 transition cursor-pointer" title="Settings"><Settings className="h-3.5 w-3.5" /></button>
           <button onClick={() => { document.documentElement.requestFullscreen?.().catch(() => {}); addLog('SYSTEM', 'Top Bar: Fullscreen requested'); }} className="p-1.5 rounded text-white/30 hover:text-white/70 transition cursor-pointer" title="Fullscreen"><Maximize2 className="h-3.5 w-3.5" /></button>

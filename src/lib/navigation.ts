@@ -65,6 +65,7 @@ export const ROUTES = {
   kumiteBoard:        '/dashboard/scoreboard',
   kataBoard:          '/dashboard/kata-scoreboard',
   // New KT 3.0 dedicated scoring pages (Phases 9-11)
+  wirelessClickers:   '/scoring/wireless-clickers',
   judgeClickers:      '/scoring/judge-clickers',
   judgePanel:         '/scoring/judge-panel',
   refereeConsole:     '/scoring/referee',
@@ -267,6 +268,15 @@ export const NAV_MODULES: NavModule[] = [
             path: ROUTES.kataBoard,
             badge: 'WKF',
             badgeColor: 'yellow',
+          },
+          {
+            id: 'wireless-clickers',
+            label: 'Wireless Clickers',
+            iconName: 'Gamepad2',
+            path: ROUTES.wirelessClickers,
+            badge: 'Kumite',
+            badgeColor: 'blue',
+            roles: ['Superadmin', 'Admin', 'Co-Admin'],
           },
           {
             id: 'judge-clickers',
@@ -499,6 +509,7 @@ export const CO_ADMIN_ALLOWED_PATHS = [
   '/bracket-hub',
   '/dashboard/scoreboard',
   '/dashboard/kata-scoreboard',
+  '/scoring/wireless-clickers',
   '/scoring/judge-clickers',
   '/scoring/referee',
   '/scoring/timer',

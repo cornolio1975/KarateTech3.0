@@ -3,25 +3,22 @@
 import React, { useState, useEffect } from 'react';
 import { ShieldAlert, Flag, Check, AlertTriangle, X, Play, Clock, Activity, ArrowRight, Video } from 'lucide-react';
 import { recordRefereeDecision, emitScoringEvent, ScoreSide, ScoreType, RefereeDecisionType } from '@/lib/scoringEngine';
-import { useTournament } from '@/context/TournamentContext';
+import { useLiveScoringContext } from '@/lib/controllers/liveBoutContext';
 import Link from 'next/link';
 import PageHeader from '@/components/PageHeader';
 
 export default function RefereeConsolePage() {
-  const { tournamentName } = useTournament();
   const [mounted, setMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<'current' | 'pending' | 'decisions' | 'review' | 'history'>('current');
   const [tatamiId, setTatamiId] = useState<string>('1');
-
-  // Dummy values for demonstration
-  const activeBoutId = 'live-bout-123';
-  const activeTournamentId = 'demo-tournament';
+  const { activeBoutId, activeTournamentId, hasActiveBout } = useLiveScoringContext(tatamiId);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
   const handleDecision = async (type: RefereeDecisionType, side?: ScoreSide, scoreType?: ScoreType) => {
+    if (!hasActiveBout || !activeBoutId || !activeTournamentId) return;
     // In a real app, this would get the current majority result from state
     await recordRefereeDecision({
       tournamentId: activeTournamentId,

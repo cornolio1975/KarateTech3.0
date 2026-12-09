@@ -3,18 +3,14 @@
 import React, { useState, useEffect } from 'react';
 import { ShieldAlert, Play, Pause, Square, Clock, List, RefreshCw } from 'lucide-react';
 import { recordTimerEvent } from '@/lib/scoringEngine';
-import { useTournament } from '@/context/TournamentContext';
+import { useLiveScoringContext } from '@/lib/controllers/liveBoutContext';
 import PageHeader from '@/components/PageHeader';
 
 export default function TimerConsolePage() {
-  const { tournamentName } = useTournament();
   const [mounted, setMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<'timer' | 'events' | 'config'>('timer');
   const [tatamiId, setTatamiId] = useState<string>('1');
-
-  // Dummy values for demonstration
-  const activeBoutId = 'live-bout-123';
-  const activeTournamentId = 'demo-tournament';
+  const { activeBoutId, activeTournamentId, hasActiveBout } = useLiveScoringContext(tatamiId);
 
   const [timeLeft, setTimeLeft] = useState(180); // 3 minutes
   const [isRunning, setIsRunning] = useState(false);
@@ -24,6 +20,7 @@ export default function TimerConsolePage() {
   }, []);
 
   const handleTimerAction = async (action: 'START' | 'STOP' | 'RESET') => {
+    if (!hasActiveBout || !activeBoutId || !activeTournamentId) return;
     if (action === 'START') setIsRunning(true);
     if (action === 'STOP') setIsRunning(false);
     if (action === 'RESET') {
