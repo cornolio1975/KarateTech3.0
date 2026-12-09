@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useMemo, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { PrintBracketView } from '@/components/PrintBracketView';
-import { db } from '@/db/dbClient';
+import { db, resolveActiveTournamentDb } from '@/db/dbClient';
 import { Bout, Participant, Club, Category } from '@/db/types';
 import { Orientation, FitMode, MarginSize } from '@/utils/printScaling';
 
@@ -16,6 +16,7 @@ function PrintPreviewContent() {
   const [clubs, setClubs] = useState<Club[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   // Print settings
   const [fitMode, setFitMode] = useState<FitMode>('auto');
@@ -37,6 +38,13 @@ function PrintPreviewContent() {
     let isMounted = true;
     async function loadData() {
       try {
+        // The preview opens in a new tab, where the in-memory tournament is unset.
+        const activeTournament = await resolveActiveTournamentDb();
+        if (!isMounted) return;
+        if (!activeTournament) {
+          setLoadError('Open a tournament and launch Print / Save PDF from its draws.');
+          return;
+        }
         const [catList, pList, clList, bList] = await Promise.all([
           db.categories.list(),
           db.participants.list(),
@@ -50,7 +58,10 @@ function PrintPreviewContent() {
           setBouts(bList);
         }
       } catch (err) {
-        if (isMounted) console.error("Error loading print data:", err);
+        if (isMounted) {
+          console.error('Error loading print data:', err);
+          setLoadError('Could not load the tournament brackets. Reopen the print preview to try again.');
+        }
       } finally {
         if (isMounted) setLoading(false);
       }
@@ -59,17 +70,18 @@ function PrintPreviewContent() {
     return () => { isMounted = false; };
   }, []);
 
-  // Parse multiple categories if comma-separated, or default to all categories with bouts.
-  // When printing "ALL", preserve the tournament's existing category order and skip empty categories.
-  const selectedCatIds = useMemo(() => {
-    if (rawCatParam && rawCatParam !== 'ALL') {
-      return rawCatParam.split(',').filter(Boolean);
-    }
-    const catIdsWithBouts = new Set(bouts.map(b => b.category_id).filter(Boolean));
-    const orderedCatIds = categories.filter(c => catIdsWithBouts.has(c.id)).map(c => c.id);
-    if (orderedCatIds.length > 0) return orderedCatIds;
-    return categories.map(c => c.id);
-  }, [rawCatParam, bouts, categories]);
+  // Preserve category order and require bracket data for every explicit selection.
+  const printableCatIds = useMemo(() => {
+    const catIdsWithBouts = new Set(bouts.map(bout => bout.category_id));
+    return categories.filter(category => catIdsWithBouts.has(category.id)).map(category => category.id);
+  }, [bouts, categories]);
+  const requestedCatIds = useMemo(() => {
+    if (!rawCatParam || rawCatParam === 'ALL') return null;
+    return [...new Set(rawCatParam.split(',').map(id => id.trim()).filter(Boolean))];
+  }, [rawCatParam]);
+  const selectedCatIds = requestedCatIds ?? printableCatIds;
+  const hasMissingBrackets = requestedCatIds?.some(id => !printableCatIds.includes(id)) ?? false;
+  const canPrint = !loading && !loadError && !hasMissingBrackets && selectedCatIds.length > 0;
 
   // Parses input like "1-3,5,7-8" into a set of 1-based page numbers; invalid/empty input means "all pages"
   const parsePageRange = (input: string, totalPages: number): Set<number> | null => {
@@ -101,21 +113,20 @@ function PrintPreviewContent() {
 
   // Automatically trigger native print dialog when opened with autoPrint=true
   useEffect(() => {
-    if (!loading && printCatIds.length > 0 && autoPrint) {
-      const timer = setTimeout(() => {
-        // Decouple window.print from the React setTimeout execution context to prevent
-        // "state update on unmounted component" errors during HMR/hot-reload
-        window.requestAnimationFrame(() => {
-          window.print();
-        });
-      }, 500);
-      return () => clearTimeout(timer);
-    }
-  }, [loading, printCatIds.length, autoPrint]);
+    if (!canPrint || printCatIds.length === 0 || !autoPrint) return;
+    let frame = 0;
+    const timer = window.setTimeout(() => {
+      frame = window.requestAnimationFrame(() => window.print());
+    }, 500);
+    return () => {
+      window.clearTimeout(timer);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [canPrint, printCatIds, autoPrint]);
 
   // Fit the largest preview page inside the available viewport in both dimensions.
   useEffect(() => {
-    if (loading || printCatIds.length === 0) return;
+    if (!canPrint || printCatIds.length === 0) return;
 
     const frame = window.requestAnimationFrame(() => {
       const pages = Array.from(document.querySelectorAll<HTMLElement>('.print-preview-page-shell'));
@@ -131,7 +142,7 @@ function PrintPreviewContent() {
     });
 
     return () => window.cancelAnimationFrame(frame);
-  }, [loading, printCatIds.length]);
+  }, [canPrint, printCatIds.length]);
 
   if (loading) {
     return (
@@ -141,10 +152,14 @@ function PrintPreviewContent() {
     );
   }
 
-  if (selectedCatIds.length === 0) {
+  if (!canPrint) {
     return (
       <div className="flex h-screen items-center justify-center bg-gray-100 text-gray-800">
-        <p className="text-xl font-bold">No categories with brackets found to print.</p>
+        <p role="alert" className="px-6 text-center text-xl font-bold">
+          {loadError || (hasMissingBrackets
+            ? 'Some selected brackets are unavailable. Return to Draws and reopen the print preview.'
+            : 'No brackets found to print. Generate a bracket in Draws first.')}
+        </p>
       </div>
     );
   }
