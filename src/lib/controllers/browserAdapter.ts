@@ -1,0 +1,42 @@
+import type { HardwareAdapter } from './gesture';
+
+/** Session-local handles only; never use these as persistent judge identities. */
+export class BrowserGamepadAdapter implements HardwareAdapter {
+  private devices = new Map<number, { handle: string; id: string }>();
+  private generation = 0;
+  private invalidate = (event: GamepadEvent) => { this.devices.delete(event.gamepad.index); };
+  constructor() {
+    window.addEventListener('gamepadconnected', this.invalidate);
+    window.addEventListener('gamepaddisconnected', this.invalidate);
+  }
+  private scan(): Map<string, Gamepad> {
+    const result = new Map<string, Gamepad>();
+    if (document.visibilityState !== 'visible' || !document.hasFocus() || !navigator.getGamepads) {
+      this.devices.clear();
+      return result;
+    }
+    const seen = new Set<number>();
+    for (const pad of navigator.getGamepads()) {
+      if (!pad?.connected) continue;
+      seen.add(pad.index);
+      let entry = this.devices.get(pad.index);
+      if (!entry || entry.id !== pad.id) {
+        entry = {handle: 'gamepad-session-' + (++this.generation), id: pad.id};
+        this.devices.set(pad.index, entry);
+      }
+      result.set(entry.handle, pad);
+    }
+    for (const index of this.devices.keys()) if (!seen.has(index)) this.devices.delete(index);
+    return result;
+  }
+  enumerate(): readonly string[] { return [...this.scan().keys()]; }
+  read(device: string): readonly number[] | null {
+    const pad = this.scan().get(device);
+    return pad ? Array.from(pad.buttons, b => b.value) : null;
+  }
+  dispose(): void {
+    window.removeEventListener('gamepadconnected', this.invalidate);
+    window.removeEventListener('gamepaddisconnected', this.invalidate);
+    this.devices.clear();
+  }
+}
