@@ -5,7 +5,11 @@ export class BrowserGamepadAdapter implements ExtendedHardwareAdapter {
   readonly kind = 'gamepad' as const;
   private devices = new Map<number, { handle: string; id: string }>();
   private generation = 0;
-  private invalidate = (event: GamepadEvent) => { this.devices.delete(event.gamepad.index); };
+  private invalidate = (event: GamepadEvent) => {
+    if (event.type === 'gamepaddisconnected') {
+      this.devices.delete(event.gamepad.index);
+    }
+  };
   constructor() {
     if (typeof window !== 'undefined') {
       window.addEventListener('gamepadconnected', this.invalidate);
@@ -14,14 +18,7 @@ export class BrowserGamepadAdapter implements ExtendedHardwareAdapter {
   }
   private scan(): Map<string, Gamepad> {
     const result = new Map<string, Gamepad>();
-    if (
-      typeof document === 'undefined' ||
-      typeof navigator === 'undefined' ||
-      document.visibilityState !== 'visible' ||
-      !document.hasFocus() ||
-      !navigator.getGamepads
-    ) {
-      this.devices.clear();
+    if (typeof document === 'undefined' || typeof navigator === 'undefined' || !navigator.getGamepads) {
       return result;
     }
     const seen = new Set<number>();
@@ -35,11 +32,18 @@ export class BrowserGamepadAdapter implements ExtendedHardwareAdapter {
       }
       result.set(entry.handle, pad);
     }
-    for (const index of this.devices.keys()) if (!seen.has(index)) this.devices.delete(index);
+    for (const index of [...this.devices.keys()]) {
+      if (!seen.has(index)) this.devices.delete(index);
+    }
     return result;
   }
-  enumerate(): readonly string[] { return [...this.scan().keys()]; }
+  enumerate(): readonly string[] {
+    return [...this.scan().keys()];
+  }
   read(device: string): readonly number[] | null {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return null;
+    }
     const pad = this.scan().get(device);
     return pad ? Array.from(pad.buttons, b => b.value) : null;
   }

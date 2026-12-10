@@ -71,6 +71,7 @@ export default function WirelessClickersWorkspace() {
   const adapterRef = useRef<BrowserGamepadAdapter | null>(null);
   const managerRef = useRef<UniversalControllerManager | null>(null);
   const [detectedDevices, setDetectedDevices] = useState<string[]>([]);
+  const [deviceLabels, setDeviceLabels] = useState<Record<string, string>>({});
   const [profiles, setProfiles] = useState<StoredControllerProfile[]>([]);
   const [judgeDevices, setJudgeDevices] = useState<Record<JudgeId, string>>({ J1: '', J2: '', J3: '', J4: '' });
   const [judgeProfileIds, setJudgeProfileIds] = useState<Record<JudgeId, string>>({ J1: '', J2: '', J3: '', J4: '' });
@@ -78,6 +79,26 @@ export default function WirelessClickersWorkspace() {
   const [identifyingDevice, setIdentifyingDevice] = useState<string | null>(null);
   const [liveSignals, setLiveSignals] = useState<Array<{ id: string; time: string; judgeId: JudgeId; colour: Colour; value: Value; status: string }>>([]);
   const [agreementBanner, setAgreementBanner] = useState<string>('Waiting for signals...');
+
+  // Sportdata-style 1-Controller (J1) Live Test & Incoming Signal Popup state (sandboxed)
+  const [soloTestActive, setSoloTestActive] = useState(false);
+  const [soloTestScore, setSoloTestScore] = useState<{ aka: number; ao: number }>({ aka: 0, ao: 0 });
+  const [incomingPopup, setIncomingPopup] = useState<{
+    id: string;
+    judgeId: JudgeId;
+    colour: Colour;
+    value: Value;
+    label: string;
+    modeLabel: string;
+    at: number;
+  } | null>(null);
+  const [judgeLamps, setJudgeLamps] = useState<Record<JudgeId, { colour: Colour; value: Value; at: number } | null>>({
+    J1: null,
+    J2: null,
+    J3: null,
+    J4: null,
+  });
+  const soloDecoderRef = useRef<GestureDecoder | null>(null);
 
   // Calibration wizard state
   const [calJudge, setCalJudge] = useState<JudgeId>('J1');
@@ -187,9 +208,21 @@ export default function WirelessClickersWorkspace() {
   }, [activeTournamentId, effectiveTatami, selectedBoutId, auditJudgeFilter, auditAcceptedFilter, auditSearch]);
 
   // Transmit decoded gesture to authoritative signal gateway
+  const triggerSignalPopup = useCallback(
+    (judgeId: JudgeId, colour: Colour, value: Value, modeLabel: string) => {
+      const label = value === 1 ? 'YUKO (+1)' : value === 2 ? 'WAZA-ARI (+2)' : 'IPPON (+3)';
+      const nowMs = Date.now();
+      const id = `${judgeId}-${nowMs}-${Math.random().toString(36).slice(2, 6)}`;
+      setIncomingPopup({ id, judgeId, colour, value, label, modeLabel, at: nowMs });
+      setJudgeLamps(prev => ({ ...prev, [judgeId]: { colour, value, at: nowMs } }));
+    },
+    []
+  );
+
   const deliverSignal = useCallback(
     async (signal: JudgeSignal) => {
       if (!sessionTokenId) return;
+      triggerSignalPopup(signal.judgeId, signal.colour, signal.value, 'LIVE WKF 4-JUDGE');
       const tempStatus = 'SENDING';
       setLiveSignals(prev => [
         {
@@ -255,7 +288,7 @@ export default function WirelessClickersWorkspace() {
         );
       }
     },
-    [sessionTokenId, judgeDevices]
+    [sessionTokenId, judgeDevices, triggerSignalPopup]
   );
 
   useEffect(() => {
@@ -310,21 +343,34 @@ export default function WirelessClickersWorkspace() {
     [activeTournamentId, effectiveTatami, selectedBoutId, chordWindowMs, agreementWindowMs]
   );
 
-  // Focus & visibility protection
+  // Tab visibility protection (disarms live tournament scoring if tab hidden; never breaks setup dropdowns)
   useEffect(() => {
-    const onBlurOrHidden = () => {
-      if (wirelessEnabled) {
-        void emergencyDisarm('Browser focus/visibility lost — wireless scoring suspended safely. Manual fallback active.');
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible' && wirelessEnabled) {
+        void emergencyDisarm('Browser tab hidden — wireless scoring suspended safely. Manual fallback active.');
       }
     };
-    window.addEventListener('blur', onBlurOrHidden);
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState !== 'visible') onBlurOrHidden();
-    });
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      window.removeEventListener('blur', onBlurOrHidden);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [wirelessEnabled, emergencyDisarm]);
+
+  // Auto-clear judge lamps & popup after 2.2s
+  useEffect(() => {
+    if (!incomingPopup) return;
+    const timer = setTimeout(() => {
+      const cutoff = Date.now() - 2100;
+      setIncomingPopup(prev => (prev && prev.at <= cutoff ? null : prev));
+      setJudgeLamps(prev => ({
+        J1: prev.J1 && prev.J1.at > cutoff ? prev.J1 : null,
+        J2: prev.J2 && prev.J2.at > cutoff ? prev.J2 : null,
+        J3: prev.J3 && prev.J3.at > cutoff ? prev.J3 : null,
+        J4: prev.J4 && prev.J4.at > cutoff ? prev.J4 : null,
+      }));
+    }, 2200);
+    return () => clearTimeout(timer);
+  }, [incomingPopup]);
 
   // Poll Gamepad discovery, armed scoring loop, and calibration wizard at 60Hz
   useEffect(() => {
@@ -337,6 +383,22 @@ export default function WirelessClickersWorkspace() {
         setDetectedDevices(prev =>
           prev.length === list.length && prev.every((v, i) => v === list[i]) ? prev : list
         );
+        const nextLabels: Record<string, string> = {};
+        for (const dev of list) {
+          const info = adapter.getDeviceInfo(dev);
+          nextLabels[dev] = info ? `Pad #${info.index ?? 0}: ${info.id.slice(0, 36)}` : dev;
+        }
+        setDeviceLabels(prev =>
+          Object.keys(nextLabels).length === Object.keys(prev).length &&
+          Object.keys(nextLabels).every(k => prev[k] === nextLabels[k])
+            ? prev
+            : nextLabels
+        );
+
+        // Auto-bind first detected controller to J1 in 1-Controller Test Mode if J1 is unassigned
+        if (soloTestActive && !judgeDevices.J1 && list.length > 0) {
+          setJudgeDevices(prev => (prev.J1 ? prev : { ...prev, J1: list[0] }));
+        }
 
         // Update neutral status per assigned judge outside render
         const nextNeutral: Record<JudgeId, boolean> = { J1: false, J2: false, J3: false, J4: false };
@@ -429,6 +491,39 @@ export default function WirelessClickersWorkspace() {
           }
         }
 
+        // 1-Controller Solo Test Mode (J1) — sandboxed Sportdata incoming signal popup
+        if (soloTestActive && !wirelessEnabled) {
+          const j1Dev = judgeDevices.J1 || list[0];
+          const j1Prof = profiles.find(p => p.id === judgeProfileIds.J1) || profiles[0];
+          if (j1Dev && j1Prof) {
+            if (!soloDecoderRef.current) {
+              soloDecoderRef.current = new GestureDecoder(j1Prof);
+            }
+            const raw = adapter.read(j1Dev);
+            if (raw) {
+              const gestures = soloDecoderRef.current.poll(raw, performance.now());
+              for (const g of gestures) {
+                triggerSignalPopup('J1', g.colour, g.value, '1-CONTROLLER TEST (J1)');
+                setSoloTestScore(prev => ({
+                  aka: prev.aka + (g.colour === 'AKA' ? g.value : 0),
+                  ao: prev.ao + (g.colour === 'AO' ? g.value : 0),
+                }));
+                setLiveSignals(prev => [
+                  {
+                    id: `solo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    time: new Date().toLocaleTimeString('en-GB'),
+                    judgeId: 'J1',
+                    colour: g.colour,
+                    value: g.value,
+                    status: '1-CTRL POPUP TEST',
+                  },
+                  ...prev.slice(0, 29),
+                ]);
+              }
+            }
+          }
+        }
+
         // Armed scoring poll
         if (manager && wirelessEnabled && scoringMode !== 'manual') {
           manager.poll(performance.now());
@@ -460,6 +555,8 @@ export default function WirelessClickersWorkspace() {
     judgeDevices,
     judgeProfileIds,
     profiles,
+    soloTestActive,
+    triggerSignalPopup,
   ]);
 
   const handleArmMode = async (targetMode: Exclude<ScoringMode, 'manual'>) => {
@@ -705,6 +802,44 @@ export default function WirelessClickersWorkspace() {
           </div>
         )}
 
+        {/* SPORTDATA-STYLE INCOMING SIGNAL POPUP HUD */}
+        {incomingPopup && (
+          <div
+            className={`rounded-2xl border-2 p-5 shadow-2xl transition-all animate-in fade-in zoom-in-95 duration-150 ${
+              incomingPopup.colour === 'AKA'
+                ? 'bg-red-950/90 border-red-500 text-white shadow-red-900/50'
+                : 'bg-blue-950/90 border-blue-500 text-white shadow-blue-900/50'
+            }`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-4">
+                <div
+                  className={`h-14 w-14 rounded-2xl flex items-center justify-center font-black text-2xl border-2 ${
+                    incomingPopup.colour === 'AKA'
+                      ? 'bg-red-600 border-red-300 text-white'
+                      : 'bg-blue-600 border-blue-300 text-white'
+                  }`}
+                >
+                  {incomingPopup.judgeId}
+                </div>
+                <div>
+                  <div className="text-[11px] font-black uppercase tracking-widest opacity-80">
+                    {incomingPopup.modeLabel} • INCOMING JUDGE SIGNAL
+                  </div>
+                  <div className="text-2xl sm:text-3xl font-black tracking-tight">
+                    {incomingPopup.colour} — {incomingPopup.label}
+                  </div>
+                </div>
+              </div>
+              <div className="text-right">
+                <span className="px-3 py-1 rounded-full bg-black/40 border border-white/20 text-xs font-black uppercase">
+                  WKF 1500ms Window Active
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* TAB 1: CONTROL & JUDGES */}
         {activeTab === 'control' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -747,7 +882,55 @@ export default function WirelessClickersWorkspace() {
                   <div className="text-xs font-black uppercase">3. Hybrid Mode (Wireless + Manual Override)</div>
                   <div className="text-[11px] text-white/60">Electronic judge agreement plus authorized operator/referee manual corrections with audit trail.</div>
                 </button>
+                <button
+                  disabled={wirelessEnabled}
+                  onClick={() => {
+                    soloDecoderRef.current = null;
+                    setSoloTestActive(prev => !prev);
+                    setStatusBanner(
+                      !soloTestActive
+                        ? '1-Controller Test Mode (J1) ACTIVE — Press L1/L2/R1/R2 on Controller 1 to trigger Sportdata Incoming Signal Popup (sandboxed, never alters match scores).'
+                        : '1-Controller Test Mode stopped.'
+                    );
+                  }}
+                  className={`w-full text-left p-3 rounded-xl border transition cursor-pointer disabled:opacity-40 ${
+                    soloTestActive
+                      ? 'bg-yellow-500/20 border-yellow-400 text-white'
+                      : 'bg-white/5 border-white/10 text-white/70 hover:bg-white/10'
+                  }`}
+                >
+                  <div className="text-xs font-black uppercase text-yellow-300">
+                    4. 1-Controller Test Mode (J1 Popup) {soloTestActive ? '— ACTIVE' : ''}
+                  </div>
+                  <div className="text-[11px] text-white/60">
+                    Test all 6 WKF shoulder gestures with 1 physical controller on J1 (Sportdata incoming signal popup, sandboxed).
+                  </div>
+                </button>
               </div>
+
+              {soloTestActive && (
+                <div className="p-3 rounded-xl bg-black/50 border border-yellow-500/30 space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-black uppercase text-yellow-300">
+                    <span>1-Controller Test Scoreboard</span>
+                    <button
+                      onClick={() => setSoloTestScore({ aka: 0, ao: 0 })}
+                      className="text-[10px] underline text-white/60 hover:text-white cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-center">
+                    <div className="p-2 rounded-lg bg-red-600/20 border border-red-500/40">
+                      <div className="text-[10px] font-black text-red-400">AKA</div>
+                      <div className="text-2xl font-black text-white">{soloTestScore.aka}</div>
+                    </div>
+                    <div className="p-2 rounded-lg bg-blue-600/20 border border-blue-500/40">
+                      <div className="text-[10px] font-black text-blue-400">AO</div>
+                      <div className="text-2xl font-black text-white">{soloTestScore.ao}</div>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="pt-2 border-t border-white/10 space-y-2 text-xs">
                 <div className="flex justify-between">
@@ -828,7 +1011,7 @@ export default function WirelessClickersWorkspace() {
                           <option value="">— Select Connected Controller —</option>
                           {detectedDevices.map(d => (
                             <option key={d} value={d}>
-                              {d} {identifyingDevice === d ? '(Pressed!)' : ''}
+                              {deviceLabels[d] || d} {identifyingDevice === d ? '(Pressed!)' : ''}
                             </option>
                           ))}
                         </select>
@@ -861,6 +1044,31 @@ export default function WirelessClickersWorkspace() {
                           </button>
                         </div>
                       </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Sportdata 4-Judge Signal Lamps */}
+              <div className="grid grid-cols-4 gap-3">
+                {JUDGES.map(j => {
+                  const lamp = judgeLamps[j];
+                  const lampText = lamp
+                    ? `${lamp.colour} ${lamp.value === 1 ? 'YUKO' : lamp.value === 2 ? 'WAZA' : 'IPPON'}`
+                    : 'IDLE';
+                  return (
+                    <div
+                      key={j}
+                      className={`p-3 rounded-xl border text-center transition-all ${
+                        lamp?.colour === 'AKA'
+                          ? 'bg-red-600 border-red-300 text-white shadow-lg shadow-red-900/40'
+                          : lamp?.colour === 'AO'
+                          ? 'bg-blue-600 border-blue-300 text-white shadow-lg shadow-blue-900/40'
+                          : 'bg-black/40 border-white/10 text-white/40'
+                      }`}
+                    >
+                      <div className="text-xs font-black">{j}</div>
+                      <div className="text-[11px] font-bold mt-0.5">{lampText}</div>
                     </div>
                   );
                 })}
