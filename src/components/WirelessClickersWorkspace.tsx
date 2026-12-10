@@ -1062,9 +1062,25 @@ export default function WirelessClickersWorkspace() {
 
               {/* Live Judge Signal & Agreement Monitor */}
               <div className="bg-black/40 border border-white/10 rounded-xl p-4 space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-black uppercase tracking-wider text-white/70">Live WKF Agreement Monitor</span>
-                  <span className="text-xs font-bold text-sky-400">{agreementBanner}</span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs font-bold text-sky-400">{agreementBanner}</span>
+                    <button
+                      onClick={() => {
+                        setLiveSignals([]);
+                        setIncomingPopup(null);
+                        setJudgeLamps({ J1: null, J2: null, J3: null, J4: null });
+                        setAgreementBanner('Waiting for signals...');
+                        previewDecodersRef.current = { J1: null, J2: null, J3: null, J4: null };
+                      }}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-bold text-white cursor-pointer transition"
+                      title="Clear signal monitor and reset lamps"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Refresh / Clear
+                    </button>
+                  </div>
                 </div>
                 <div className="max-h-36 overflow-y-auto space-y-1 text-xs">
                   {liveSignals.length === 0 ? (
