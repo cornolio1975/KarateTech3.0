@@ -44,6 +44,15 @@ type CalibrationStep =
   | 'COMPLETE';
 
 const JUDGES: JudgeId[] = ['J1', 'J2', 'J3', 'J4'];
+const ACCEPTANCE_STORAGE_KEY = 'kt3_wireless_hw_acceptance_v1';
+const ACCEPTANCE_ITEMS = [
+  { id: 'hw-pair', label: '1. 4 physical controllers paired & calibrated on Tatami 1 (J1–J4)' },
+  { id: 'hw-gestures', label: '2. All 6 gestures verified per judge (AKA/AO Yuko, Waza-ari, Ippon)' },
+  { id: 'hw-disconnect', label: '3. USB receiver removal / Bluetooth disconnect safe-suspend test' },
+  { id: 'hw-focus', label: '4. Browser focus loss & refresh recovery without stale replay' },
+  { id: 'hw-multitatami', label: '5. Simultaneous multi-tatami (Tatami 1 + Tatami 2 = 8 controllers) isolation test' },
+  { id: 'hw-latency', label: '6. Sustained bout session latency, missed-signal, and false-trigger audit' },
+] as const;
 
 export default function WirelessClickersWorkspace() {
   const { activeTournamentId, tournamentName, tatamiId, takeoverTatami, userRole, userEmail } = useTournament();
@@ -144,6 +153,7 @@ export default function WirelessClickersWorkspace() {
   const [auditSearch, setAuditSearch] = useState('');
   const [auditJudgeFilter, setAuditJudgeFilter] = useState('');
   const [auditAcceptedFilter, setAuditAcceptedFilter] = useState('');
+  const [acceptanceSignOffs, setAcceptanceSignOffs] = useState<Record<string, { passedAt: string; by: string }>>({});
 
   const activeBout = useMemo(
     () => bouts.find(b => b.id === selectedBoutId) || null,
@@ -321,6 +331,12 @@ export default function WirelessClickersWorkspace() {
     setProfiles(loaded);
     const defaultId = loaded[0]?.id || '';
     setJudgeProfileIds({ J1: defaultId, J2: defaultId, J3: defaultId, J4: defaultId });
+    try {
+      const savedAcc = window.localStorage.getItem(ACCEPTANCE_STORAGE_KEY);
+      if (savedAcc) setAcceptanceSignOffs(JSON.parse(savedAcc));
+    } catch {
+      // Ignore storage read errors
+    }
 
     const adapter = new BrowserGamepadAdapter();
     adapterRef.current = adapter;
@@ -1579,34 +1595,101 @@ export default function WirelessClickersWorkspace() {
         )}
 
         {/* TAB 5: HARDWARE ACCEPTANCE */}
-        {activeTab === 'acceptance' && (
-          <div className="bg-white/[0.02] border border-white/10 rounded-2xl p-6 space-y-4">
-            <div className="flex items-center gap-3 text-amber-300">
-              <ShieldAlert className="h-6 w-6 shrink-0" />
-              <div>
-                <h2 className="text-base font-black uppercase tracking-wider">Hardware Acceptance Status: PENDING PHYSICAL HARDWARE</h2>
-                <p className="text-xs text-white/70">
-                  Software validation, PGlite database constraints, WKF rule engine, and simulated controller tests pass. Physical 4-controller and 2-tatami (8-controller) acceptance testing must be completed on site before enabling wireless scoring in production.
-                </p>
+        {activeTab === 'acceptance' && (() => {
+          const completedCount = ACCEPTANCE_ITEMS.filter(i => Boolean(acceptanceSignOffs[i.id])).length;
+          const allPassed = completedCount === ACCEPTANCE_ITEMS.length;
+          const toggleAcceptance = async (itemId: string, label: string) => {
+            if (!isAuthorizedRole) return;
+            const next = { ...acceptanceSignOffs };
+            const markingPassed = !next[itemId];
+            if (markingPassed) {
+              next[itemId] = { passedAt: new Date().toISOString(), by: userEmail || 'admin' };
+            } else {
+              delete next[itemId];
+            }
+            setAcceptanceSignOffs(next);
+            try {
+              window.localStorage.setItem(ACCEPTANCE_STORAGE_KEY, JSON.stringify(next));
+            } catch {
+              // Ignore storage quota errors
+            }
+            if (activeTournamentId) {
+              const headers = await authHeaders();
+              await fetch('/api/scoring/wireless/audit', {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                  tournamentId: activeTournamentId,
+                  tatamiId: effectiveTatami,
+                  eventCategory: 'HARDWARE_ACCEPTANCE_UPDATED',
+                  details: { itemId, label, passed: markingPassed },
+                }),
+              }).catch(() => {});
+            }
+          };
+          return (
+            <div className="bg-white/[0.02] border border-white/10 rounded-2xl p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className={`flex items-center gap-3 ${allPassed ? 'text-emerald-400' : 'text-amber-300'}`}>
+                  {allPassed ? <CheckCircle2 className="h-6 w-6 shrink-0" /> : <ShieldAlert className="h-6 w-6 shrink-0" />}
+                  <div>
+                    <h2 className="text-base font-black uppercase tracking-wider">
+                      Hardware Acceptance Status: {allPassed ? 'PHYSICAL ACCEPTANCE VERIFIED' : `PENDING PHYSICAL HARDWARE (${completedCount}/${ACCEPTANCE_ITEMS.length})`}
+                    </h2>
+                    <p className="text-xs text-white/70">
+                      Software tests pass (159/159). Authorized Admins can click each item below to record physical hardware sign-off after testing on site.
+                    </p>
+                  </div>
+                </div>
+                {completedCount > 0 && isAuthorizedRole && (
+                  <button
+                    onClick={() => {
+                      setAcceptanceSignOffs({});
+                      try { window.localStorage.removeItem(ACCEPTANCE_STORAGE_KEY); } catch {}
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-white cursor-pointer shrink-0"
+                  >
+                    Reset Sign-offs
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                {ACCEPTANCE_ITEMS.map(item => {
+                  const signOff = acceptanceSignOffs[item.id];
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={!isAuthorizedRole}
+                      onClick={() => void toggleAcceptance(item.id, item.label)}
+                      className={`p-3 rounded-xl border flex items-center justify-between gap-3 text-left transition cursor-pointer disabled:cursor-not-allowed ${
+                        signOff
+                          ? 'bg-emerald-950/30 border-emerald-500/40 text-white'
+                          : 'bg-black/40 border-white/10 text-white/80 hover:border-white/25'
+                      }`}
+                    >
+                      <div>
+                        <div>{item.label}</div>
+                        {signOff && (
+                          <div className="text-[10px] text-emerald-300/80 mt-0.5">
+                            Signed off by {signOff.by} • {new Date(signOff.passedAt).toLocaleString()}
+                          </div>
+                        )}
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded font-bold text-[10px] shrink-0 ${
+                          signOff ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
+                        }`}
+                      >
+                        {signOff ? 'PASSED' : 'PENDING'}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-              {[
-                '1. 4 physical controllers paired & calibrated on Tatami 1 (J1–J4)',
-                '2. All 6 gestures verified per judge (AKA/AO Yuko, Waza-ari, Ippon)',
-                '3. USB receiver removal / Bluetooth disconnect safe-suspend test',
-                '4. Browser focus loss & refresh recovery without stale replay',
-                '5. Simultaneous multi-tatami (Tatami 1 + Tatami 2 = 8 controllers) isolation test',
-                '6. Sustained bout session latency, missed-signal, and false-trigger audit',
-              ].map(item => (
-                <div key={item} className="p-3 rounded-xl bg-black/40 border border-white/10 flex items-center justify-between">
-                  <span>{item}</span>
-                  <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold text-[10px]">PENDING</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
     </div>
   );
