@@ -99,6 +99,12 @@ export default function WirelessClickersWorkspace() {
     J4: null,
   });
   const soloDecoderRef = useRef<GestureDecoder | null>(null);
+  const previewDecodersRef = useRef<Record<JudgeId, { profileKey: string; decoder: GestureDecoder } | null>>({
+    J1: null,
+    J2: null,
+    J3: null,
+    J4: null,
+  });
 
   // Calibration wizard state
   const [calJudge, setCalJudge] = useState<JudgeId>('J1');
@@ -491,31 +497,42 @@ export default function WirelessClickersWorkspace() {
           }
         }
 
-        // 1-Controller Solo Test Mode (J1) — sandboxed Sportdata incoming signal popup
-        if (soloTestActive && !wirelessEnabled) {
-          const j1Dev = judgeDevices.J1 || list[0];
-          const j1Prof = profiles.find(p => p.id === judgeProfileIds.J1) || profiles[0];
-          if (j1Dev && j1Prof) {
-            if (!soloDecoderRef.current) {
-              soloDecoderRef.current = new GestureDecoder(j1Prof);
+        // Live Preview Decoder for all assigned judges in Manual Mode (never awards real match points!)
+        if (!wirelessEnabled) {
+          for (const j of JUDGES) {
+            const dev = judgeDevices[j] || (soloTestActive && j === 'J1' ? list[0] : '');
+            const prof = profiles.find(p => p.id === judgeProfileIds[j]) || profiles[0];
+            if (!dev || !prof || !list.includes(dev)) {
+              previewDecodersRef.current[j] = null;
+              continue;
             }
-            const raw = adapter.read(j1Dev);
+            const profKey = `${prof.id}:${prof.updatedAt}:${JSON.stringify(prof.mapping)}:${prof.chordMs}:${prof.activation}:${prof.release}`;
+            if (!previewDecodersRef.current[j] || previewDecodersRef.current[j]!.profileKey !== profKey) {
+              previewDecodersRef.current[j] = { profileKey: profKey, decoder: new GestureDecoder(prof) };
+            }
+            const raw = adapter.read(dev);
             if (raw) {
-              const gestures = soloDecoderRef.current.poll(raw, performance.now());
+              const gestures = previewDecodersRef.current[j]!.decoder.poll(raw, performance.now());
               for (const g of gestures) {
-                triggerSignalPopup('J1', g.colour, g.value, '1-CONTROLLER TEST (J1)');
-                setSoloTestScore(prev => ({
-                  aka: prev.aka + (g.colour === 'AKA' ? g.value : 0),
-                  ao: prev.ao + (g.colour === 'AO' ? g.value : 0),
-                }));
+                const modeLabel = soloTestActive ? '1-CONTROLLER TEST (J1)' : 'PREVIEW (WIRELESS OFF)';
+                triggerSignalPopup(j, g.colour, g.value, modeLabel);
+                setAgreementBanner(
+                  `${modeLabel}: ${j} pressed ${g.colour} ${g.value === 1 ? 'YUKO (+1)' : g.value === 2 ? 'WAZA-ARI (+2)' : 'IPPON (+3)'}`
+                );
+                if (soloTestActive && j === 'J1') {
+                  setSoloTestScore(prev => ({
+                    aka: prev.aka + (g.colour === 'AKA' ? g.value : 0),
+                    ao: prev.ao + (g.colour === 'AO' ? g.value : 0),
+                  }));
+                }
                 setLiveSignals(prev => [
                   {
-                    id: `solo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    id: `prev-${j}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                     time: new Date().toLocaleTimeString('en-GB'),
-                    judgeId: 'J1',
+                    judgeId: j,
                     colour: g.colour,
                     value: g.value,
-                    status: '1-CTRL POPUP TEST',
+                    status: soloTestActive ? '1-CTRL TEST' : 'PREVIEW (OFF)',
                   },
                   ...prev.slice(0, 29),
                 ]);
