@@ -498,6 +498,7 @@ export const CO_ADMIN_ALLOWED_PATHS = [
   '/scoring/wireless-clickers',
   '/scoring/referee',
   '/scoring/timer',
+  '/scoring/video-review',
   '/categories',
   '/draws',
   '/schedule',

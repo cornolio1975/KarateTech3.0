@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { useTournament } from '@/context/TournamentContext';
 import DisplayPlaylistModal from '@/components/DisplayPlaylistModal';
+import KumiteVideoReview from '@/components/KumiteVideoReview';
+import { canOpenVideoReview } from '@/lib/video-review/pilot';
 
 export interface ScoreboardRef {
   undoLastAction: () => void;
@@ -24,7 +26,8 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
   const searchParams = useSearchParams();
   const boutId = propBoutId || searchParams.get('boutId');
   const catId = searchParams.get('catId'); // passed from categories page
-  const { tournamentName, acquireLock, releaseLock, activeTournamentId, activeLocks, tatamiId, updateTatamiTelemetry, userEmail, takeoverTatami } = useTournament();
+  const { tournamentName, acquireLock, releaseLock, activeTournamentId, activeLocks, tatamiId, updateTatamiTelemetry, userEmail, takeoverTatami, isLoggedIn, userRole, canModify } = useTournament();
+  const [reviewAttempt, setReviewAttempt] = useState(0);
 
   const [isPlaylistModalOpen, setIsPlaylistModalOpen] = useState(false);
 
@@ -1660,6 +1663,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
       }
 
       // Reset local state variables
+      setReviewAttempt(attempt => attempt + 1);
       setScoreAka(0);
       setScoreAo(0);
       setC1Aka(0);
@@ -1706,6 +1710,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
         setBout(resetBout);
       }
 
+      setReviewAttempt(attempt => attempt + 1);
       setScoreAka(0);
       setScoreAo(0);
       setC1Aka(0);
@@ -1811,6 +1816,16 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
             <Tv className="h-3 w-3" />
             <span>Referee Screen</span>
           </button>
+
+          {canOpenVideoReview(isLoggedIn, userRole, canModify) && !isLockedByOther && (
+            <KumiteVideoReview
+              key={`${activeTournamentId ?? ''}:${bout.id}:${reviewAttempt}`}
+              boutLabel={`${bout.tatami || 'Tatami'} · Bout ${bout.bout_no ?? ''}`}
+              timeLeft={timeLeft}
+              timerActive={timerActive}
+              finished={resultSaved || bout.status === 'Completed'}
+            />
+          )}
 
           {/* Display Playlists button */}
           <button

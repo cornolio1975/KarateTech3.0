@@ -213,7 +213,14 @@ export default function ScoreboardDashboardPage() {
       {/* ── Tab Content ─────────────────────────────────────────────────── */}
       
       {/* PLACEHOLDER TABS */}
-      {scoreboardActiveTab !== 'live' && (
+      {scoreboardActiveTab === 'video_review' && (
+        <section className="mx-auto mt-12 max-w-7xl rounded-2xl border border-white/10 bg-white/[0.02] p-8">
+          <h2 className="text-xl font-bold">Video Review · AI Vote</h2>
+          <p className="my-3 text-sm text-gray-400">Test your camera here. For a fight, open its Control Panel and enable AI Vote only for that bout.</p>
+          <Link href="/scoring/video-review" className="font-semibold text-yellow-400 underline">Open Video Review setup</Link>
+        </section>
+      )}
+      {scoreboardActiveTab !== 'live' && scoreboardActiveTab !== 'video_review' && (
         <div className="max-w-7xl mx-auto flex-1 flex flex-col items-center justify-center border border-white/10 bg-white/[0.02] rounded-2xl p-16 text-center mt-12 backdrop-blur-sm">
           <Activity className="h-16 w-16 text-white/20 mb-6" />
           <h2 className="text-2xl font-black text-white/80 mb-2 tracking-wide uppercase">
