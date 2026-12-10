@@ -80,9 +80,8 @@ export default function WirelessClickersWorkspace() {
   const [liveSignals, setLiveSignals] = useState<Array<{ id: string; time: string; judgeId: JudgeId; colour: Colour; value: Value; status: string }>>([]);
   const [agreementBanner, setAgreementBanner] = useState<string>('Waiting for signals...');
 
-  // Sportdata-style 1-Controller (J1) Live Test & Incoming Signal Popup state (sandboxed)
+  // KarateTech 1-Controller (J1) Live Test & Incoming Signal Popup state (sandboxed)
   const [soloTestActive, setSoloTestActive] = useState(false);
-  const [soloTestScore, setSoloTestScore] = useState<{ aka: number; ao: number }>({ aka: 0, ao: 0 });
   const [incomingPopup, setIncomingPopup] = useState<{
     id: string;
     judgeId: JudgeId;
@@ -519,12 +518,6 @@ export default function WirelessClickersWorkspace() {
                 setAgreementBanner(
                   `${modeLabel}: ${j} pressed ${g.colour} ${g.value === 1 ? 'YUKO (+1)' : g.value === 2 ? 'WAZA-ARI (+2)' : 'IPPON (+3)'}`
                 );
-                if (soloTestActive && j === 'J1') {
-                  setSoloTestScore(prev => ({
-                    aka: prev.aka + (g.colour === 'AKA' ? g.value : 0),
-                    ao: prev.ao + (g.colour === 'AO' ? g.value : 0),
-                  }));
-                }
                 setLiveSignals(prev => [
                   {
                     id: `prev-${j}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -819,7 +812,7 @@ export default function WirelessClickersWorkspace() {
           </div>
         )}
 
-        {/* SPORTDATA-STYLE INCOMING SIGNAL POPUP HUD */}
+        {/* KARATETECH INCOMING SIGNAL POPUP HUD */}
         {incomingPopup && (
           <div
             className={`rounded-2xl border-2 p-5 shadow-2xl transition-all animate-in fade-in zoom-in-95 duration-150 ${
@@ -906,7 +899,7 @@ export default function WirelessClickersWorkspace() {
                     setSoloTestActive(prev => !prev);
                     setStatusBanner(
                       !soloTestActive
-                        ? '1-Controller Test Mode (J1) ACTIVE — Press L1/L2/R1/R2 on Controller 1 to trigger Sportdata Incoming Signal Popup (sandboxed, never alters match scores).'
+                        ? '1-Controller Test Mode (J1) ACTIVE — Press L1/L2/R1/R2 on Controller 1 to trigger KarateTech Incoming Signal Popup (signal verification only; never awards points).'
                         : '1-Controller Test Mode stopped.'
                     );
                   }}
@@ -920,34 +913,10 @@ export default function WirelessClickersWorkspace() {
                     4. 1-Controller Test Mode (J1 Popup) {soloTestActive ? '— ACTIVE' : ''}
                   </div>
                   <div className="text-[11px] text-white/60">
-                    Test all 6 WKF shoulder gestures with 1 physical controller on J1 (Sportdata incoming signal popup, sandboxed).
+                    Test all 6 WKF shoulder gestures with 1 physical controller on J1 (KarateTech incoming signal popup, no points awarded).
                   </div>
                 </button>
               </div>
-
-              {soloTestActive && (
-                <div className="p-3 rounded-xl bg-black/50 border border-yellow-500/30 space-y-2">
-                  <div className="flex items-center justify-between text-[11px] font-black uppercase text-yellow-300">
-                    <span>1-Controller Test Scoreboard</span>
-                    <button
-                      onClick={() => setSoloTestScore({ aka: 0, ao: 0 })}
-                      className="text-[10px] underline text-white/60 hover:text-white cursor-pointer"
-                    >
-                      Reset
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 text-center">
-                    <div className="p-2 rounded-lg bg-red-600/20 border border-red-500/40">
-                      <div className="text-[10px] font-black text-red-400">AKA</div>
-                      <div className="text-2xl font-black text-white">{soloTestScore.aka}</div>
-                    </div>
-                    <div className="p-2 rounded-lg bg-blue-600/20 border border-blue-500/40">
-                      <div className="text-[10px] font-black text-blue-400">AO</div>
-                      <div className="text-2xl font-black text-white">{soloTestScore.ao}</div>
-                    </div>
-                  </div>
-                </div>
-              )}
 
               <div className="pt-2 border-t border-white/10 space-y-2 text-xs">
                 <div className="flex justify-between">
@@ -1066,7 +1035,7 @@ export default function WirelessClickersWorkspace() {
                 })}
               </div>
 
-              {/* Sportdata 4-Judge Signal Lamps */}
+              {/* KarateTech 4-Judge Signal Lamps */}
               <div className="grid grid-cols-4 gap-3">
                 {JUDGES.map(j => {
                   const lamp = judgeLamps[j];
