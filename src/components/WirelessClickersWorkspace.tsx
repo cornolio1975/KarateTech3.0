@@ -8,7 +8,7 @@ import {
 import PageHeader from '@/components/PageHeader';
 import { PageTabBar } from '@/components/ActionMenu';
 import { useTournament } from '@/context/TournamentContext';
-import { db } from '@/db/dbClient';
+import { db, supabase } from '@/db/dbClient';
 import type { Bout, Participant } from '@/db/types';
 import { BrowserGamepadAdapter } from '@/lib/controllers/browserAdapter';
 import { ADAPTER_CATALOG } from '@/lib/controllers/adapters';
@@ -66,6 +66,22 @@ export default function WirelessClickersWorkspace() {
   const [agreementWindowMs, setAgreementWindowMs] = useState(1500);
   const [gatewayStatus, setGatewayStatus] = useState<'IDLE' | 'ARMED' | 'DISARMED' | 'ERROR'>('DISARMED');
   const [statusBanner, setStatusBanner] = useState<string>('Wireless Clickers are OFF (Manual Scoring Mode).');
+  const [modeFeedback, setModeFeedback] = useState<string | null>(null);
+
+  const authHeaders = useCallback(async (): Promise<Record<string, string>> => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    try {
+      if (supabase) {
+        const { data } = await supabase.auth.getSession();
+        if (data?.session?.access_token) {
+          headers.Authorization = `Bearer ${data.session.access_token}`;
+        }
+      }
+    } catch {
+      // Fall back to SSR cookies
+    }
+    return headers;
+  }, []);
 
   // Local hardware & profiles
   const adapterRef = useRef<BrowserGamepadAdapter | null>(null);
@@ -166,9 +182,10 @@ export default function WirelessClickersWorkspace() {
   const loadServerConfig = useCallback(async () => {
     if (!activeTournamentId) return;
     try {
+      const headers = await authHeaders();
       const res = await fetch(
         `/api/scoring/wireless/config?tournamentId=${encodeURIComponent(activeTournamentId)}&tatamiId=${encodeURIComponent(effectiveTatami)}`,
-        { cache: 'no-store' }
+        { cache: 'no-store', headers }
       );
       if (!res.ok) return;
       const data = await res.json();
@@ -200,7 +217,8 @@ export default function WirelessClickersWorkspace() {
       if (auditJudgeFilter) params.set('judgeId', auditJudgeFilter);
       if (auditAcceptedFilter) params.set('accepted', auditAcceptedFilter);
       if (auditSearch) params.set('search', auditSearch);
-      const res = await fetch(`/api/scoring/wireless/audit?${params.toString()}`, { cache: 'no-store' });
+      const headers = await authHeaders();
+      const res = await fetch(`/api/scoring/wireless/audit?${params.toString()}`, { cache: 'no-store', headers });
       if (!res.ok) return;
       const json = await res.json();
       if (json.success) {
@@ -242,9 +260,10 @@ export default function WirelessClickersWorkspace() {
       ]);
 
       try {
+        const headers = await authHeaders();
         const res = await fetch('/api/scoring/wireless/signal', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             eventId: signal.eventId,
             tournamentId: signal.tournamentId,
@@ -329,9 +348,10 @@ export default function WirelessClickersWorkspace() {
       setGatewayStatus('DISARMED');
       setStatusBanner(reasonLabel);
       if (activeTournamentId) {
+        const headers = await authHeaders();
         await fetch('/api/scoring/wireless/config', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             tournamentId: activeTournamentId,
             tatamiId: effectiveTatami,
@@ -570,16 +590,23 @@ export default function WirelessClickersWorkspace() {
   ]);
 
   const handleArmMode = async (targetMode: Exclude<ScoringMode, 'manual'>) => {
+    setModeFeedback(null);
     if (!isAuthorizedRole) {
-      setStatusBanner('Only authorized administrators and assigned tatami operators may arm wireless scoring.');
+      const msg = 'Only authorized administrators and assigned tatami operators may arm wireless scoring.';
+      setStatusBanner(msg);
+      setModeFeedback(msg);
       return;
     }
     if (!activeTournamentId || !activeBout) {
-      setStatusBanner('NO ACTIVE BOUT: Select an active Kumite bout before arming wireless scoring.');
+      const msg = 'NO ACTIVE BOUT: Select an active Kumite bout above before arming Wireless or Hybrid mode.';
+      setStatusBanner(msg);
+      setModeFeedback(msg);
       return;
     }
     if (activeBout.status === 'Completed') {
-      setStatusBanner('Cannot arm wireless scoring on a completed bout.');
+      const msg = 'Cannot arm wireless scoring on a completed bout.';
+      setStatusBanner(msg);
+      setModeFeedback(msg);
       return;
     }
     if (wirelessEnabled && !window.confirm(`Switch active bout scoring mode to ${targetMode.toUpperCase()}? Pending gestures will be discarded.`)) {
@@ -609,9 +636,10 @@ export default function WirelessClickersWorkspace() {
         manager.assign(j, adapter, dev, prof);
       }
 
+      const headers = await authHeaders();
       const res = await fetch('/api/scoring/wireless/config', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           tournamentId: activeTournamentId,
           tatamiId: effectiveTatami,
@@ -644,7 +672,9 @@ export default function WirelessClickersWorkspace() {
       setWirelessEnabled(false);
       setScoringMode('manual');
       setGatewayStatus('ERROR');
-      setStatusBanner(err?.message || 'Unable to arm wireless scoring.');
+      const msg = err?.message || 'Unable to arm wireless scoring.';
+      setStatusBanner(msg);
+      setModeFeedback(msg);
     }
   };
 
@@ -869,9 +899,8 @@ export default function WirelessClickersWorkspace() {
                   <div className="text-[11px] text-white/60">Existing manual scoreboard controls only. Wireless controllers cannot award points.</div>
                 </button>
                 <button
-                  disabled={!activeBout || !isAuthorizedRole}
                   onClick={() => void handleArmMode('wireless')}
-                  className={`w-full text-left p-3 rounded-xl border transition cursor-pointer disabled:opacity-40 ${
+                  className={`w-full text-left p-3 rounded-xl border transition cursor-pointer ${
                     wirelessEnabled && scoringMode === 'wireless'
                       ? 'bg-emerald-950/60 border-emerald-500 text-white'
                       : 'bg-white/5 border-white/10 text-white/70 hover:bg-white/10'
@@ -881,9 +910,8 @@ export default function WirelessClickersWorkspace() {
                   <div className="text-[11px] text-white/60">4 corner judges submit signals via WKF agreement engine ({WKF_RULE_METADATA.agreementWindowMs}ms window, 2+ agreement).</div>
                 </button>
                 <button
-                  disabled={!activeBout || !isAuthorizedRole}
                   onClick={() => void handleArmMode('hybrid')}
-                  className={`w-full text-left p-3 rounded-xl border transition cursor-pointer disabled:opacity-40 ${
+                  className={`w-full text-left p-3 rounded-xl border transition cursor-pointer ${
                     wirelessEnabled && scoringMode === 'hybrid'
                       ? 'bg-sky-950/60 border-sky-500 text-white'
                       : 'bg-white/5 border-white/10 text-white/70 hover:bg-white/10'
@@ -917,6 +945,12 @@ export default function WirelessClickersWorkspace() {
                   </div>
                 </button>
               </div>
+
+              {modeFeedback && (
+                <div className="p-3 rounded-xl bg-amber-950/50 border border-amber-500/40 text-amber-200 text-xs font-bold">
+                  {modeFeedback}
+                </div>
+              )}
 
               <div className="pt-2 border-t border-white/10 space-y-2 text-xs">
                 <div className="flex justify-between">
