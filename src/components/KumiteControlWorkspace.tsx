@@ -2420,11 +2420,11 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
             
             {/* Giant Timer */}
             <div className="flex-1 flex flex-col items-center justify-center w-full min-h-0 py-0.5">
-              <div className={`font-din text-[62px] lg:text-[92px] xl:text-[116px] font-black leading-none select-none flex items-baseline justify-center tracking-[-0.08em] ${
+              <div className={`font-din tabular-nums text-[60px] lg:text-[88px] xl:text-[110px] font-black leading-none select-none flex items-baseline justify-center tracking-tight ${
                 timeLeft <= 150 && timeLeft > 0 ? 'text-red-500 animate-pulse drop-shadow-[0_0_35px_rgba(239,68,68,0.85)]' : 'text-white drop-shadow-[0_0_30px_rgba(255,255,255,0.5)]'
               }`}>
-                <span>{formatMainTime(timeLeft)}</span>
-                <span className={`font-din text-[24px] lg:text-[38px] xl:text-[44px] font-black ml-1 ${
+                <span className="tabular-nums">{formatMainTime(timeLeft)}</span>
+                <span className={`font-din tabular-nums text-[24px] lg:text-[36px] xl:text-[42px] font-black ml-2 tracking-normal ${
                   timeLeft <= 150 && timeLeft > 0 ? 'text-red-500/70' : 'text-white/75'
                 }`}>{formatDecsTime(timeLeft)}</span>
               </div>
