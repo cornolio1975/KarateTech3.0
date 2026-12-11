@@ -1032,11 +1032,53 @@ export default function WirelessClickersWorkspace() {
 
             {/* Middle: 4 Judge Assignments */}
             <div className="lg:col-span-2 bg-white/[0.02] border border-white/10 rounded-2xl p-5 space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-black uppercase tracking-wider text-white">
-                  Tatami {effectiveTatami} — Judge Assignments (J1–J4)
-                </h2>
-                <span className="text-[11px] text-white/50">Press any shoulder button to identify a controller</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-black uppercase tracking-wider text-white">
+                    Tatami {effectiveTatami} — Judge Assignments (J1–J4)
+                  </h2>
+                  <span className="text-[11px] text-white/50">Press any shoulder button to identify a controller</span>
+                </div>
+                <button
+                  type="button"
+                  disabled={wirelessEnabled}
+                  onClick={() => {
+                    const adapter = adapterRef.current;
+                    if (!adapter) return;
+                    const list = [...adapter.enumerate()];
+                    setDetectedDevices(list);
+                    const nextDevices: Record<JudgeId, string> = {
+                      J1: list[0] || '',
+                      J2: list[1] || '',
+                      J3: list[2] || '',
+                      J4: list[3] || '',
+                    };
+                    setJudgeDevices(nextDevices);
+                    const verifiedId =
+                      profiles.find(p => p.calibrationVerified)?.id || profiles[0]?.id || '';
+                    setJudgeProfileIds(prev => ({
+                      J1: prev.J1 || verifiedId,
+                      J2: prev.J2 || verifiedId,
+                      J3: prev.J3 || verifiedId,
+                      J4: prev.J4 || verifiedId,
+                    }));
+                    previewDecodersRef.current = { J1: null, J2: null, J3: null, J4: null };
+                    const count = Math.min(list.length, 4);
+                    setModeFeedback(null);
+                    setStatusBanner(
+                      count === 4
+                        ? 'Connected & auto-assigned 4/4 controllers (J1–J4). Ready to arm Wireless or Hybrid mode.'
+                        : count > 0
+                          ? `Detected & assigned ${count}/4 controllers (J1–J${count}). Press any button on remaining controllers to wake them, then click Connect & Assign All again.`
+                          : 'No controllers detected yet. Press any button on each wireless controller to wake it, then click Connect & Assign All.'
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-400/40 text-emerald-300 text-xs font-black uppercase tracking-wider cursor-pointer transition"
+                  title="Refresh gamepads and auto-assign J1–J4"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Connect & Assign All
+                </button>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
