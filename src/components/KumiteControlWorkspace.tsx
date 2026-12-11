@@ -18,6 +18,7 @@ import { BrowserGamepadAdapter } from '@/lib/controllers/browserAdapter';
 import type { JudgeId, Value } from '@/lib/controllers/gesture';
 import { UniversalControllerManager } from '@/lib/controllers/manager';
 import {
+  publishJudgePanelState,
   readArmedWirelessState,
   WIRELESS_ARMED_STORAGE_KEY,
   WIRELESS_SYNC_CHANNEL,
@@ -178,51 +179,44 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
     wirelessPopupOpenRef.current = wirelessPopupOpen;
   }, [wirelessPopupOpen]);
 
-  // Mirror 4-Judge Popup state to Referee Screen (/display) via BroadcastChannel
+  // Mirror 4-Judge Popup state to Referee Screen (/display) via localStorage + BroadcastChannel
   useEffect(() => {
-    try {
-      const ch = new BroadcastChannel(WIRELESS_SYNC_CHANNEL);
-      ch.postMessage({
-        type: 'JUDGE_PANEL_STATE',
-        isOpen: wirelessPopupOpen,
-        signals: wirelessJudgeBoxes,
-        agreement: {
-          status: (() => {
-            const vals = Object.values(wirelessJudgeBoxes).filter((v): v is JudgeBoxSignal => Boolean(v));
-            const aka = vals.filter(e => e.colour === 'AKA');
-            const ao = vals.filter(e => e.colour === 'AO');
-            if (aka.length >= 2 && ao.length >= 2) return 'AIUCHI_CONFLICT';
-            if (aka.length >= 2 || ao.length >= 2) return 'AGREED';
-            return 'PENDING';
-          })(),
-          colour: (() => {
-            const vals = Object.values(wirelessJudgeBoxes).filter((v): v is JudgeBoxSignal => Boolean(v));
-            const aka = vals.filter(e => e.colour === 'AKA');
-            const ao = vals.filter(e => e.colour === 'AO');
-            if (aka.length >= 2 && ao.length >= 2) return null;
-            if (aka.length >= 2) return 'AKA';
-            if (ao.length >= 2) return 'AO';
-            return null;
-          })(),
-          value: (() => {
-            const vals = Object.values(wirelessJudgeBoxes).filter((v): v is JudgeBoxSignal => Boolean(v));
-            const aka = vals.filter(e => e.colour === 'AKA');
-            const ao = vals.filter(e => e.colour === 'AO');
-            if (aka.length >= 2 && ao.length >= 2) return null;
-            if (aka.length >= 2) return Math.min(...aka.map(a => a.value)) as Value;
-            if (ao.length >= 2) return Math.min(...ao.map(a => a.value)) as Value;
-            return null;
-          })(),
-          akaCount: Object.values(wirelessJudgeBoxes).filter(v => v?.colour === 'AKA').length,
-          aoCount: Object.values(wirelessJudgeBoxes).filter(v => v?.colour === 'AO').length,
-        },
-        akaName: competitorAka?.full_name,
-        aoName: competitorAo?.full_name,
-      } satisfies WirelessSyncMessage);
-      ch.close();
-    } catch {
-      // BroadcastChannel unavailable
-    }
+    publishJudgePanelState({
+      isOpen: wirelessPopupOpen,
+      signals: wirelessJudgeBoxes,
+      agreement: {
+        status: (() => {
+          const vals = Object.values(wirelessJudgeBoxes).filter((v): v is JudgeBoxSignal => Boolean(v));
+          const aka = vals.filter(e => e.colour === 'AKA');
+          const ao = vals.filter(e => e.colour === 'AO');
+          if (aka.length >= 2 && ao.length >= 2) return 'AIUCHI_CONFLICT';
+          if (aka.length >= 2 || ao.length >= 2) return 'AGREED';
+          return 'PENDING';
+        })(),
+        colour: (() => {
+          const vals = Object.values(wirelessJudgeBoxes).filter((v): v is JudgeBoxSignal => Boolean(v));
+          const aka = vals.filter(e => e.colour === 'AKA');
+          const ao = vals.filter(e => e.colour === 'AO');
+          if (aka.length >= 2 && ao.length >= 2) return null;
+          if (aka.length >= 2) return 'AKA';
+          if (ao.length >= 2) return 'AO';
+          return null;
+        })(),
+        value: (() => {
+          const vals = Object.values(wirelessJudgeBoxes).filter((v): v is JudgeBoxSignal => Boolean(v));
+          const aka = vals.filter(e => e.colour === 'AKA');
+          const ao = vals.filter(e => e.colour === 'AO');
+          if (aka.length >= 2 && ao.length >= 2) return null;
+          if (aka.length >= 2) return Math.min(...aka.map(a => a.value)) as Value;
+          if (ao.length >= 2) return Math.min(...ao.map(a => a.value)) as Value;
+          return null;
+        })(),
+        akaCount: Object.values(wirelessJudgeBoxes).filter(v => v?.colour === 'AKA').length,
+        aoCount: Object.values(wirelessJudgeBoxes).filter(v => v?.colour === 'AO').length,
+      },
+      akaName: competitorAka?.full_name,
+      aoName: competitorAo?.full_name,
+    });
   }, [wirelessPopupOpen, wirelessJudgeBoxes, competitorAka?.full_name, competitorAo?.full_name]);
 
   const computeWirelessAgreement = useCallback(

@@ -8,7 +8,12 @@ import { ShieldAlert, Zap, Award, Trophy, Volume2, Maximize2, Minimize2, Play, P
 import { useTournament, ConsoleTheme } from '@/context/TournamentContext';
 import { localStore } from '@/db/localStore';
 import WirelessJudgePopupModal from '@/components/WirelessJudgePopupModal';
-import { WIRELESS_SYNC_CHANNEL, type WirelessSyncMessage } from '@/lib/controllers/liveSync';
+import {
+  readJudgePanelState,
+  WIRELESS_JUDGE_PANEL_STORAGE_KEY,
+  WIRELESS_SYNC_CHANNEL,
+  type WirelessSyncMessage,
+} from '@/lib/controllers/liveSync';
 
 const OFFICIAL_WKF_KATAS = [
   'Anan', 'Anan Dai', 'Ananko', 'Aoyagi', 'Bassai', 'Bassai Dai', 'Bassai Sho', 'Chatanyara Kushanku',
@@ -244,9 +249,18 @@ function SpectatorDisplayContent() {
   const [winMethod, setWinMethod] = useState<string>('');
   const [resultConfirmed, setResultConfirmed] = useState<boolean>(false);
   const [isIdle, setIsIdle] = useState<boolean>(false);
-  const [judgePanelOverlay, setJudgePanelOverlay] = useState<Extract<WirelessSyncMessage, { type: 'JUDGE_PANEL_STATE' }> | null>(null);
+  const [judgePanelOverlay, setJudgePanelOverlay] = useState<Extract<WirelessSyncMessage, { type: 'JUDGE_PANEL_STATE' }> | null>(() =>
+    readJudgePanelState()
+  );
 
   useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === WIRELESS_JUDGE_PANEL_STORAGE_KEY) {
+        setJudgePanelOverlay(readJudgePanelState());
+      }
+    };
+    window.addEventListener('storage', onStorage);
+
     let ch: BroadcastChannel | null = null;
     try {
       ch = new BroadcastChannel(WIRELESS_SYNC_CHANNEL);
@@ -260,7 +274,10 @@ function SpectatorDisplayContent() {
     } catch {
       // BroadcastChannel unavailable
     }
-    return () => ch?.close();
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      ch?.close();
+    };
   }, []);
 
   // Live Wall Clock for Category Completed / Arena Standby Screen
@@ -1339,6 +1356,7 @@ function SpectatorDisplayContent() {
   if (!mounted) return null;
 
   return (
+    <>
     <ScaleWrapper theme={localTheme}>
     <div
       data-console-theme={localTheme}
@@ -2797,6 +2815,7 @@ function SpectatorDisplayContent() {
   )}
 
 </div>
+    </ScaleWrapper>
       {judgePanelOverlay?.isOpen && (
         <WirelessJudgePopupModal
           readOnly
@@ -2807,7 +2826,7 @@ function SpectatorDisplayContent() {
           aoName={judgePanelOverlay.aoName}
         />
       )}
-    </ScaleWrapper>
+    </>
   );
 }
 
