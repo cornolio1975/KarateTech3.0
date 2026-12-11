@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { authorizeWirelessOperator, UUID_RE } from '@/lib/controllers/serverAuth';
+import { authorizeWirelessOperator, BOUT_ID_RE, UUID_RE } from '@/lib/controllers/serverAuth';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   if (tournamentId && !UUID_RE.test(tournamentId)) {
     return NextResponse.json({ success: false, error: 'Invalid tournamentId.' }, { status: 422 });
   }
-  if (boutId && !UUID_RE.test(boutId)) {
+  if (boutId && !BOUT_ID_RE.test(boutId)) {
     return NextResponse.json({ success: false, error: 'Invalid boutId.' }, { status: 422 });
   }
 

@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 import { createClient as createSsrClient } from '@/utils/supabase/server';
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const BOUT_ID_RE = /^[A-Za-z0-9._:-]{1,160}$/;
 
 export interface AuthorizedOperator {
   userId: string;

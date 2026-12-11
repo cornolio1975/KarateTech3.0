@@ -137,4 +137,57 @@ describe('Wireless Scoring API Gateway Security & Validation', () => {
     );
     expect(res.status).toBe(422);
   });
+
+  it('arms wireless mode with KarateTech string bout IDs (bout-...)', async () => {
+    const mockDb = {
+      from: (table: string) => {
+        if (table === 'tournament_databases') {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: { data_blob: { bouts: [{ id: 'bout-cat-1-1-1796880000000', status: 'Running' }] } },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'kt_wireless_tatami_configs') {
+          return {
+            upsert: (row: any) => ({
+              select: () => ({
+                single: async () => ({ data: { ...row, session_token_id: SESSION_1 }, error: null }),
+              }),
+            }),
+          };
+        }
+        return {
+          insert: async () => ({ error: null }),
+        };
+      },
+    };
+    mockAuthorize.mockResolvedValue({
+      operator: { userId: 'u1', email: 'admin@test.org', role: 'Admin' },
+      serviceDb: mockDb,
+    });
+
+    const res = await postConfig(
+      new Request('http://localhost/api/scoring/wireless/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tournamentId: T1,
+          tatamiId: '1',
+          wirelessEnabled: true,
+          scoringMode: 'wireless',
+          activeBoutId: 'bout-cat-1-1-1796880000000',
+        }),
+      })
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.success).toBe(true);
+    expect(json.config.active_bout_id).toBe('bout-cat-1-1-1796880000000');
+  });
 });

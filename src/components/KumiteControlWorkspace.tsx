@@ -12,7 +12,18 @@ import {
 import { useTournament } from '@/context/TournamentContext';
 import DisplayPlaylistModal from '@/components/DisplayPlaylistModal';
 import KumiteVideoReview from '@/components/KumiteVideoReview';
-import { canOpenVideoReview } from '@/lib/video-review/pilot';
+import WirelessJudgePopupModal, { type JudgeBoxSignal, type WirelessAgreementSummary } from '@/components/WirelessJudgePopupModal';
+import { BrowserGamepadAdapter } from '@/lib/controllers/browserAdapter';
+import type { JudgeId, Value } from '@/lib/controllers/gesture';
+import { UniversalControllerManager } from '@/lib/controllers/manager';
+import {
+  readArmedWirelessState,
+  WIRELESS_ARMED_STORAGE_KEY,
+  WIRELESS_SYNC_CHANNEL,
+  type ArmedWirelessState,
+  type WirelessSyncMessage,
+} from '@/lib/controllers/liveSync';
+import { useKumiteVideoReviewAccess } from '@/lib/video-review/access';
 
 export interface ScoreboardRef {
   undoLastAction: () => void;
@@ -26,7 +37,8 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
   const searchParams = useSearchParams();
   const boutId = propBoutId || searchParams.get('boutId');
   const catId = searchParams.get('catId'); // passed from categories page
-  const { tournamentName, acquireLock, releaseLock, activeTournamentId, activeLocks, tatamiId, updateTatamiTelemetry, userEmail, takeoverTatami, isLoggedIn, userRole, canModify } = useTournament();
+  const { canReview } = useKumiteVideoReviewAccess();
+  const { tournamentName, acquireLock, releaseLock, activeTournamentId, activeLocks, tatamiId, updateTatamiTelemetry, userEmail, takeoverTatami } = useTournament();
   const [reviewAttempt, setReviewAttempt] = useState(0);
 
   const [isPlaylistModalOpen, setIsPlaylistModalOpen] = useState(false);
@@ -143,6 +155,203 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
   const broadcastStateRef = useRef<() => void>(() => {});
   const soundPlayedRef = useRef<string | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
+
+  // Live Wireless 4-Judge Signal -> Stop Timer + Referee 4-Box Popup
+  const [armedWireless, setArmedWireless] = useState<ArmedWirelessState | null>(() => readArmedWirelessState());
+  const [wirelessPopupOpen, setWirelessPopupOpen] = useState(false);
+  const [wirelessJudgeBoxes, setWirelessJudgeBoxes] = useState<Record<JudgeId, JudgeBoxSignal | null>>({
+    J1: null,
+    J2: null,
+    J3: null,
+    J4: null,
+  });
+  const wirelessBoxesRef = useRef<Record<JudgeId, JudgeBoxSignal | null>>({
+    J1: null,
+    J2: null,
+    J3: null,
+    J4: null,
+  });
+  const seenWirelessEventsRef = useRef<Set<string>>(new Set());
+  const wirelessPopupOpenRef = useRef(false);
+  useEffect(() => {
+    wirelessPopupOpenRef.current = wirelessPopupOpen;
+  }, [wirelessPopupOpen]);
+
+  const computeWirelessAgreement = useCallback(
+    (boxes: Record<JudgeId, JudgeBoxSignal | null>): WirelessAgreementSummary => {
+      const entries = (Object.values(boxes) as (JudgeBoxSignal | null)[]).filter(
+        (v): v is JudgeBoxSignal => Boolean(v)
+      );
+      const aka = entries.filter(e => e.colour === 'AKA');
+      const ao = entries.filter(e => e.colour === 'AO');
+      if (aka.length >= 2 && ao.length >= 2) {
+        return { status: 'AIUCHI_CONFLICT', colour: null, value: null, akaCount: aka.length, aoCount: ao.length };
+      }
+      if (aka.length >= 2) {
+        const minVal = Math.min(...aka.map(a => a.value)) as Value;
+        return { status: 'AGREED', colour: 'AKA', value: minVal, akaCount: aka.length, aoCount: ao.length };
+      }
+      if (ao.length >= 2) {
+        const minVal = Math.min(...ao.map(a => a.value)) as Value;
+        return { status: 'AGREED', colour: 'AO', value: minVal, akaCount: aka.length, aoCount: ao.length };
+      }
+      return { status: 'PENDING', colour: null, value: null, akaCount: aka.length, aoCount: ao.length };
+    },
+    []
+  );
+
+  const resetWirelessBoxes = useCallback(() => {
+    const empty: Record<JudgeId, JudgeBoxSignal | null> = { J1: null, J2: null, J3: null, J4: null };
+    wirelessBoxesRef.current = empty;
+    setWirelessJudgeBoxes(empty);
+    setWirelessPopupOpen(false);
+  }, []);
+
+  const handleIncomingWirelessSignal = useCallback(
+    (sig: { eventId: string; judgeId: JudgeId; colour: 'AKA' | 'AO'; value: Value; timestamp: number }) => {
+      if (seenWirelessEventsRef.current.has(sig.eventId)) return;
+      seenWirelessEventsRef.current.add(sig.eventId);
+      if (seenWirelessEventsRef.current.size > 200) {
+        const first = seenWirelessEventsRef.current.values().next().value;
+        if (first) seenWirelessEventsRef.current.delete(first);
+      }
+
+      const now = Date.now();
+      const windowMs = armedWireless?.agreementWindowMs ?? 1500;
+      const base = wirelessBoxesRef.current;
+      const next: Record<JudgeId, JudgeBoxSignal | null> = {
+        J1: base.J1 && (wirelessPopupOpenRef.current || now - base.J1.at <= windowMs) ? base.J1 : null,
+        J2: base.J2 && (wirelessPopupOpenRef.current || now - base.J2.at <= windowMs) ? base.J2 : null,
+        J3: base.J3 && (wirelessPopupOpenRef.current || now - base.J3.at <= windowMs) ? base.J3 : null,
+        J4: base.J4 && (wirelessPopupOpenRef.current || now - base.J4.at <= windowMs) ? base.J4 : null,
+      };
+      next[sig.judgeId] = { colour: sig.colour, value: sig.value, at: now };
+      wirelessBoxesRef.current = next;
+      setWirelessJudgeBoxes(next);
+
+      const summary = computeWirelessAgreement(next);
+      if (summary.status === 'AGREED' || summary.status === 'AIUCHI_CONFLICT') {
+        setTimerActive(false);
+        if (!wirelessPopupOpenRef.current) {
+          setWirelessPopupOpen(true);
+          if (onLogEvent) {
+            onLogEvent(
+              'SYSTEM',
+              summary.status === 'AIUCHI_CONFLICT'
+                ? 'Wireless 4-Judge Aiuchi Conflict — Timer Stopped'
+                : `Wireless ${summary.colour === 'AKA' ? summary.akaCount : summary.aoCount}/4 Agreement (${summary.colour} +${summary.value}) — Timer Stopped`
+            );
+          }
+        }
+      }
+    },
+    [armedWireless?.agreementWindowMs, computeWirelessAgreement, onLogEvent]
+  );
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === WIRELESS_ARMED_STORAGE_KEY) {
+        setArmedWireless(readArmedWirelessState());
+      }
+    };
+    window.addEventListener('storage', onStorage);
+
+    let ch: BroadcastChannel | null = null;
+    try {
+      ch = new BroadcastChannel(WIRELESS_SYNC_CHANNEL);
+      ch.onmessage = (ev: MessageEvent<WirelessSyncMessage>) => {
+        const msg = ev.data;
+        if (!msg) return;
+        if (msg.type === 'ARMED_STATE') {
+          setArmedWireless(msg.state);
+          if (!msg.state.wirelessEnabled) {
+            resetWirelessBoxes();
+          }
+        } else if (msg.type === 'JUDGE_SIGNAL') {
+          const currentBoutId = bout?.id || boutId;
+          if (
+            msg.tournamentId === activeTournamentId &&
+            msg.boutId === currentBoutId &&
+            bout?.status !== 'Completed'
+          ) {
+            handleIncomingWirelessSignal({
+              eventId: msg.eventId,
+              judgeId: msg.judgeId,
+              colour: msg.colour,
+              value: msg.value,
+              timestamp: msg.timestamp,
+            });
+          }
+        }
+      };
+    } catch {
+      // BroadcastChannel unavailable
+    }
+
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      ch?.close();
+    };
+  }, [activeTournamentId, bout?.id, bout?.status, boutId, handleIncomingWirelessSignal, resetWirelessBoxes]);
+
+  // Direct 60fps Gamepad polling when Wireless/Hybrid is armed for this active bout
+  useEffect(() => {
+    const currentBoutId = bout?.id || boutId || '';
+    if (
+      !armedWireless?.wirelessEnabled ||
+      armedWireless.scoringMode === 'manual' ||
+      !activeTournamentId ||
+      !currentBoutId ||
+      armedWireless.tournamentId !== activeTournamentId ||
+      armedWireless.boutId !== currentBoutId ||
+      bout?.status === 'Completed'
+    ) {
+      return;
+    }
+
+    const adapter = new BrowserGamepadAdapter();
+    const manager = new UniversalControllerManager(signal => {
+      handleIncomingWirelessSignal({
+        eventId: signal.eventId,
+        judgeId: signal.judgeId,
+        colour: signal.colour,
+        value: signal.value,
+        timestamp: Date.now(),
+      });
+    });
+
+    const judges: JudgeId[] = ['J1', 'J2', 'J3', 'J4'];
+    try {
+      for (const j of judges) {
+        const dev = armedWireless.judgeDevices?.[j];
+        const prof = armedWireless.profiles?.find(p => p.id === armedWireless.judgeProfileIds?.[j]);
+        if (dev && prof) {
+          manager.assign(j, adapter, dev, prof);
+        }
+      }
+      manager.arm(armedWireless.scoringMode, {
+        tournamentId: activeTournamentId,
+        tatamiId: armedWireless.tatamiId,
+        boutId: currentBoutId,
+      });
+    } catch {
+      adapter.dispose();
+      return;
+    }
+
+    let rafId = 0;
+    const tick = () => {
+      manager.poll(performance.now());
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      manager.disable('MANUAL_DISABLE');
+      adapter.dispose();
+    };
+  }, [activeTournamentId, armedWireless, bout?.id, bout?.status, boutId, handleIncomingWirelessSignal]);
 
   // Auto-unlock AudioContext on first user interaction so sounds work without manual click
   useEffect(() => {
@@ -1817,10 +2026,12 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
             <span>Referee Screen</span>
           </button>
 
-          {canOpenVideoReview(isLoggedIn, userRole, canModify) && !isLockedByOther && (
+          {canReview && !isLockedByOther && (
             <KumiteVideoReview
               key={`${activeTournamentId ?? ''}:${bout.id}:${reviewAttempt}`}
               boutLabel={`${bout.tatami || 'Tatami'} · Bout ${bout.bout_no ?? ''}`}
+              akaName={competitorAka?.full_name}
+              aoName={competitorAo?.full_name}
               timeLeft={timeLeft}
               timerActive={timerActive}
               finished={resultSaved || bout.status === 'Completed'}
@@ -2649,6 +2860,20 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
       <DisplayPlaylistModal
         isOpen={isPlaylistModalOpen}
         onClose={() => setIsPlaylistModalOpen(false)}
+      />
+
+      {/* Wireless 4-Judge Referee Signal Popup */}
+      <WirelessJudgePopupModal
+        isOpen={wirelessPopupOpen}
+        signals={wirelessJudgeBoxes}
+        agreement={computeWirelessAgreement(wirelessJudgeBoxes)}
+        akaName={competitorAka?.full_name}
+        aoName={competitorAo?.full_name}
+        onAward={(side, points) => {
+          handleAddScore(side, points);
+          resetWirelessBoxes();
+        }}
+        onDismiss={resetWirelessBoxes}
       />
     </div>
   );

@@ -1,18 +1,19 @@
 # Kumite AI Vote camera and replay pilot
 
-This pilot adds no input to the WKF scoring engine, judge clickers, spectator view, coach challenge system, or official results. **AI Vote is advisory only. The pilot marks bursts of visible motion, not scoring decisions.**
+AI Vote helps an operator find bursts of motion in local replay. Camera angles are assigned by the operator. The pilot does not recognize athletes, judge WKF scoring criteria, award points, or send data to the scoring engine or spectator display.
 
 ## Operator workflow
 
-1. Open **Scoring Management → Video Review → Camera Setup**. Connect a UVC camera to the tatami PC. Start the camera to grant access and check the actual resolution and frame rate. After granting access, stop the camera to pick another available device.
-2. Open the fight's **Scoreboard Control → Video Review**. Start the camera separately on this screen. Closing the review panel leaves the camera running; the header shows **Camera on**. Use **Stop camera** to release it. Camera frames are silent, stay in browser memory, and are not uploaded or persisted.
-3. Leave **AI Vote** off if you only want manual replay. Turn it on per bout to mark bursts of motion during the running match clock. Use **Replay recent action** for a short clip, then slow down, step through frames, or seek to a motion marker. Frame stepping uses the camera's reported frame interval and is approximate if capture has dropped frames or uses variable frame timing.
-4. Switching off immediately stops new motion analysis and clears the existing marks; manual replay works as long as the camera remains on. Switching to a different bout, clearing the result, or starting a rematch resets the switch and releases the camera. The pilot is not an official review log.
+1. An Admin or Superadmin opens **System Settings** and selects **Enable Kumite Video Review and AI Vote**. The setting is off by default and applies to the current browser profile, including open tabs. Enable it on each tatami PC that needs it.
+2. Open **Scoring Management → Video Review → Camera Setup**. Start the first camera to grant permission. Select **Overview**, **AKA**, **AO**, or **Add camera angle**, assign a camera and check its resolution and frame rate. Each angle can keep its own camera running. A successfully started camera is remembered for that angle on the browser. Select **System default** if a remembered device is unavailable.
+3. Open a bout in **Scoreboard Control → Video Review** and start the cameras you need. Cameras run independently. Select **AKA** or **AO** for a side-specific view, or switch to another angle. Capture recent action, then use slow motion or the frame controls. Frame stepping is approximate when capture drops frames or uses variable frame timing.
+4. Optionally turn **AI Vote** on for the bout. It adds motion markers during the running match clock. Turning it off clears the markers and leaves manual replay available. A new bout, rematch or cleared result resets the review session.
+5. Use **Stop camera** for one angle or **Stop all cameras** before leaving the workstation. Closing the dialog keeps capture running. Turning off the feature in System Settings releases the cameras and hides the controls. Silent video stays in browser memory.
 
-## Acceptance checks on the actual tatami PC
+## Tatami acceptance checks
 
-- Confirm HTTPS (or localhost), permission granted, the correct camera, view of the whole mat, and usable sharpness during fast exchanges.
-- Test default Off, On, Off during a running bout, a second bout, and rematch. Test that an unauthorized viewer sees no camera controls.
-- Test replay while AI Vote is off and while it is on. Check normal and half speed and frame stepping. Unplug the camera and deny camera permission; verify scoring and clickers still work.
-- Verify neither video nor motion markers reach the spectator screen. Closing the panel should not turn recording off; stop the camera and verify the browser releases the device.
-- Compare referee-labelled clips and score-detection performance on held-out events before adding point suggestions. Motion marks do not distinguish AKA/AO, identify a legal technique, detect contact, or determine Yuko, Waza-ari, or Ippon. Obtain appropriate permissions for any footage used in model development.
+- Confirm HTTPS or localhost, camera permissions, framing, reported frame rates and usable sharpness during fast exchanges.
+- Start Overview, AKA and AO together, then add another angle. Switch between live views and capture replay from each. Confirm that unplugging one camera does not stop the others and that selecting the same device twice shows an error.
+- Confirm that manual replay works with AI Vote off. Turn AI Vote on and off during a running bout, switch bouts, and start a rematch. Check that markers and captured clips stay scoped to their review session.
+- Disable the feature from another tab while recording. Confirm that the browser releases the cameras and the menu, bout controls and standalone route no longer expose camera access. Verify that scoring, clickers and spectator display continue working.
+- For shadow testing, compare motion markers with independent referee annotations on approved footage. Record missed exchanges and false markers. Evaluating WKF point suggestions requires a separate validated model and referee-labelled footage.

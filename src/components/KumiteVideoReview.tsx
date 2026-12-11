@@ -6,27 +6,131 @@ import { createReviewBuffer } from '@/lib/video-review/replay';
 import { formatReviewClock, getClipMarkers, motionFraction, ReviewMarker, shouldMarkMotion } from '@/lib/video-review/pilot';
 
 const button = 'rounded-md border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-semibold hover:bg-white/10 disabled:opacity-40';
-type Props = { boutLabel?: string; timeLeft?: number; timerActive?: boolean; finished?: boolean };
+type Props = {
+  boutLabel?: string;
+  akaName?: string;
+  aoName?: string;
+  timeLeft?: number;
+  timerActive?: boolean;
+  finished?: boolean;
+};
+type CameraAngle = { id: number; label: string };
+type CameraProps = Pick<Props, 'timeLeft' | 'timerActive'> & {
+  enabled: boolean;
+  markerVersion: number;
+  visible: boolean;
+  panelOpen: boolean;
+  angle: CameraAngle;
+  claimDevice: (angleId: number, deviceId: string) => boolean;
+  releaseDevice: (angleId: number) => void;
+};
 
-export default function KumiteVideoReview({ boutLabel, timeLeft = 0, timerActive = false, finished = false }: Props) {
+export default function KumiteVideoReview({ boutLabel, akaName, aoName, finished, ...clock }: Props) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const selectedDevices = useRef(new Map<number, string>());
+  const [open, setOpen] = useState(false);
+  const [enabled, setEnabled] = useState(false);
+  const [markerVersion, setMarkerVersion] = useState(0);
+  const [angleId, setAngleId] = useState(0);
+  const [cameraSession, setCameraSession] = useState(0);
+  const [angles, setAngles] = useState<CameraAngle[]>([
+    { id: 0, label: 'Overview' }, { id: 1, label: 'AKA' }, { id: 2, label: 'AO' },
+  ]);
+
+  const claimDevice = useCallback((id: number, deviceId: string) => {
+    for (const [otherId, otherDevice] of selectedDevices.current) {
+      if (id !== otherId && deviceId === otherDevice) return false;
+    }
+    selectedDevices.current.set(id, deviceId);
+    return true;
+  }, []);
+  const releaseDevice = useCallback((id: number) => { selectedDevices.current.delete(id); }, []);
+  const selectedAngle = angles.find(angle => angle.id === angleId);
+  const athlete = angleId === 1 ? akaName : angleId === 2 ? aoName : undefined;
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <button type="button" className={button} onClick={() => { dialog.current?.showModal(); setOpen(true); }}>
+        <Video aria-hidden className="mr-1 inline size-3" /> {boutLabel ? 'Video Review' : 'Camera Setup'}
+      </button>
+      {boutLabel && (
+        <button type="button" className={button} aria-pressed={enabled && !finished} aria-label="AI Vote"
+          disabled={finished} onClick={() => {
+            if (enabled) setMarkerVersion(version => version + 1);
+            setEnabled(!enabled);
+          }}>
+          AI Vote {enabled && !finished ? 'On' : 'Off'}
+        </button>
+      )}
+      <dialog ref={dialog} aria-labelledby={titleId} onClose={() => setOpen(false)}
+        onKeyDown={event => event.stopPropagation()}
+        className="m-auto w-[min(54rem,calc(100%-1.5rem))] rounded-xl border border-white/15 bg-[#10121b] p-4 text-white backdrop:bg-black/75">
+        <div className="flex flex-wrap justify-between gap-3">
+          <div>
+            <h2 id={titleId} className="text-lg font-bold">{boutLabel ? 'Kumite Video Review' : 'Video Review Camera Setup'}</h2>
+            {boutLabel && <p className="text-sm text-gray-300">{boutLabel} · Advisory review</p>}
+          </div>
+          <button type="button" className={button} onClick={() => dialog.current?.close()}>Close</button>
+        </div>
+        <p className="my-3 text-sm text-gray-300">
+          Video stays in memory on this PC. Cameras keep recording when you close the panel. Use Stop camera on each angle to release it.
+        </p>
+        <div className="mb-3 flex flex-wrap items-center gap-2" aria-label="Camera angles">
+          {angles.map(angle => (
+            <button key={angle.id} type="button" aria-pressed={angle.id === angleId} onClick={() => setAngleId(angle.id)}
+              className={`${button} ${angle.id === 1 ? 'text-red-300' : angle.id === 2 ? 'text-blue-300' : ''} aria-pressed:border-white/70`}>
+              {angle.label}
+            </button>
+          ))}
+          {angles.length < 8 && <button type="button" className={button} onClick={() => {
+            const angle = { id: angles.length, label: `Angle ${angles.length + 1}` };
+            setAngles([...angles, angle]);
+            setAngleId(angle.id);
+          }}>Add camera angle</button>}
+        </div>
+        <button type="button" className={`${button} mb-3`} onClick={() => setCameraSession(session => session + 1)}>
+          Stop all cameras
+        </button>
+        {athlete && <p className="mb-2 text-sm text-gray-300">{selectedAngle?.label} · {athlete}</p>}
+        {angles.map(angle => (
+          <ReviewCamera key={`${cameraSession}:${angle.id}`} {...clock} angle={angle} visible={angle.id === angleId} panelOpen={open}
+            enabled={enabled && !finished} markerVersion={markerVersion}
+            claimDevice={claimDevice} releaseDevice={releaseDevice} />
+        ))}
+        <p className="mt-3 text-xs text-gray-300">AI Vote marks visible motion for replay. The operator chooses the camera angle and reviews the footage.</p>
+      </dialog>
+    </div>
+  );
+}
+
+function ReviewCamera({
+  timeLeft = 0, timerActive = false, enabled, markerVersion, visible, panelOpen, angle,
+  claimDevice, releaseDevice,
+}: CameraProps) {
   const live = useRef<HTMLVideoElement>(null);
   const player = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const buffer = useRef<ReturnType<typeof createReviewBuffer> | null>(null);
   const clipUrl = useRef('');
   const generation = useRef(0);
-  const motionEnabled = useRef(false);
   const clock = useRef({ timeLeft, timerActive });
   const markers = useRef<ReviewMarker[]>([]);
-  const [enabled, setEnabled] = useState(false);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
-  const [deviceId, setDeviceId] = useState('');
+  const [deviceId, setDeviceId] = useState<string | null>(null);
+  const preferenceKey = `kt_kumite_camera_angle_${angle.id}`;
+  let preferredDevice = deviceId ?? '';
+  if (deviceId === null && visible && panelOpen) {
+    try {
+      preferredDevice = localStorage.getItem(preferenceKey) ?? '';
+    } catch {
+      // Camera selection still works for this session if storage is unavailable.
+    }
+  }
   const [camera, setCamera] = useState<MediaTrackSettings | null>(null);
   const [starting, setStarting] = useState(false);
   const [capturing, setCapturing] = useState(false);
-  const [clip, setClip] = useState<{ url: string; markers: ReturnType<typeof getClipMarkers> } | null>(null);
+  const [clip, setClip] = useState<{ url: string; markerVersion: number; markers: ReturnType<typeof getClipMarkers> } | null>(null);
   const [error, setError] = useState('');
 
   const dispose = useCallback(() => {
@@ -35,14 +139,38 @@ export default function KumiteVideoReview({ boutLabel, timeLeft = 0, timerActive
     buffer.current = null;
     stream.current?.getTracks().forEach(track => track.stop());
     stream.current = null;
+    releaseDevice(angle.id);
     if (live.current) live.current.srcObject = null;
     if (clipUrl.current) URL.revokeObjectURL(clipUrl.current);
     clipUrl.current = '';
     markers.current = [];
-  }, []);
+  }, [angle.id, releaseDevice]);
 
   useEffect(() => dispose, [dispose]);
   useEffect(() => { clock.current = { timeLeft, timerActive }; }, [timeLeft, timerActive]);
+
+  useEffect(() => {
+    if (!visible || !panelOpen) player.current?.pause();
+  }, [visible, panelOpen]);
+  useEffect(() => {
+    markers.current = [];
+  }, [markerVersion]);
+  useEffect(() => {
+    if (!visible || !panelOpen || !navigator.mediaDevices?.enumerateDevices) return;
+    let active = true;
+    const media = navigator.mediaDevices;
+    function refresh() {
+      void media.enumerateDevices().then(list => {
+        if (active) setDevices(list.filter(device => device.kind === 'videoinput' && device.deviceId));
+      }).catch(() => {});
+    }
+    refresh();
+    media.addEventListener('devicechange', refresh);
+    return () => {
+      active = false;
+      media.removeEventListener('devicechange', refresh);
+    };
+  }, [visible, panelOpen]);
 
   function stopCamera() {
     dispose();
@@ -64,7 +192,7 @@ export default function KumiteVideoReview({ boutLabel, timeLeft = 0, timerActive
     try {
       const media = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 }, ...(deviceId && { deviceId: { exact: deviceId } }) },
+        video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 }, ...(preferredDevice && { deviceId: { exact: preferredDevice } }) },
       });
       if (current !== generation.current) {
         media.getTracks().forEach(track => track.stop());
@@ -73,6 +201,13 @@ export default function KumiteVideoReview({ boutLabel, timeLeft = 0, timerActive
       stream.current = media;
       const track = media.getVideoTracks()[0];
       if (!track || !live.current) throw new Error('No camera video track');
+      const settings = track.getSettings();
+      const activeDeviceId = settings.deviceId || preferredDevice;
+      if (activeDeviceId && !claimDevice(angle.id, activeDeviceId)) {
+        stopCamera();
+        setError('This camera is already recording on another angle. Select a different camera.');
+        return;
+      }
       const interrupted = () => {
         if (current !== generation.current) return;
         stopCamera();
@@ -83,10 +218,15 @@ export default function KumiteVideoReview({ boutLabel, timeLeft = 0, timerActive
       await live.current.play();
       if (current !== generation.current) return;
       buffer.current = createReviewBuffer(media, interrupted);
-      setCamera(track.getSettings());
-      setDeviceId(track.getSettings().deviceId ?? deviceId);
+      setCamera(settings);
+      setDeviceId(activeDeviceId);
+      try {
+        localStorage.setItem(preferenceKey, activeDeviceId);
+      } catch {
+        // Capture does not depend on saving the camera preference.
+      }
       void navigator.mediaDevices.enumerateDevices().then(list => {
-        if (current === generation.current) setDevices(list.filter(device => device.kind === 'videoinput'));
+        if (current === generation.current) setDevices(list.filter(device => device.kind === 'videoinput' && device.deviceId));
       }).catch(() => {});
     } catch (err) {
       if (current !== generation.current) return;
@@ -100,7 +240,7 @@ export default function KumiteVideoReview({ boutLabel, timeLeft = 0, timerActive
   }
 
   useEffect(() => {
-    if (!enabled || !camera || finished) return;
+    if (!enabled || !camera) return;
     const canvas = document.createElement('canvas');
     canvas.width = 128;
     canvas.height = 72;
@@ -111,7 +251,7 @@ export default function KumiteVideoReview({ boutLabel, timeLeft = 0, timerActive
     let lastMarkAt = -Infinity;
     let samples = 0;
     const interval = window.setInterval(() => {
-      if (!motionEnabled.current || !clock.current.timerActive || !live.current?.videoWidth) {
+      if (!clock.current.timerActive || !live.current?.videoWidth) {
         previous = undefined;
         samples = 0;
         baseline = 0;
@@ -134,7 +274,7 @@ export default function KumiteVideoReview({ boutLabel, timeLeft = 0, timerActive
       previous = pixels;
     }, 85);
     return () => window.clearInterval(interval);
-  }, [enabled, camera, finished]);
+  }, [enabled, camera, markerVersion]);
 
   async function capture() {
     if (!buffer.current || capturing) return;
@@ -150,7 +290,7 @@ export default function KumiteVideoReview({ boutLabel, timeLeft = 0, timerActive
       }
       if (clipUrl.current) URL.revokeObjectURL(clipUrl.current);
       clipUrl.current = URL.createObjectURL(result.blob);
-      setClip({ url: clipUrl.current, markers: getClipMarkers(markers.current, result.startedAt, result.endedAt) });
+      setClip({ url: clipUrl.current, markerVersion, markers: getClipMarkers(markers.current, result.startedAt, result.endedAt) });
     } catch {
       if (generation.current === current) setError('Could not capture a replay. Stop and restart the camera, then retry.');
     } finally {
@@ -166,82 +306,53 @@ export default function KumiteVideoReview({ boutLabel, timeLeft = 0, timerActive
     video.currentTime = Math.max(0, Math.min(limit, video.currentTime + direction / (camera?.frameRate || 30)));
   }
 
-  const isOn = enabled && !finished;
-
   return (
-    <>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <button type="button" className={button} onClick={() => dialog.current?.showModal()}>
-          <Video aria-hidden className="mr-1 inline size-3" /> {boutLabel ? 'Video Review' : 'Camera Setup'}
+    <section hidden={!visible} aria-label={`${angle.label} camera`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="text-xs">Camera{' '}
+          <select value={preferredDevice} onChange={event => setDeviceId(event.target.value)} disabled={starting || !!camera}
+            className="rounded border border-white/20 bg-gray-900 p-1.5">
+            <option value="">System default</option>
+            {preferredDevice && !devices.some(device => device.deviceId === preferredDevice) && (
+              <option value={preferredDevice}>Previously selected camera</option>
+            )}
+            {devices.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `Camera ${index + 1}`}</option>)}
+          </select>
+        </label>
+        {camera
+          ? <button type="button" className={button} onClick={stopCamera}>Stop camera</button>
+          : <button type="button" className={button} onClick={startCamera} disabled={starting}>{starting ? 'Connecting…' : 'Start camera'}</button>}
+        <button type="button" className={button} disabled={!camera || capturing} onClick={capture}>
+          {capturing ? 'Preparing replay…' : 'Replay recent action'}
         </button>
-        {camera && <span role="status" className="text-[10px] font-bold text-emerald-300">Camera on</span>}
-        {boutLabel && <button type="button" className={button} aria-pressed={isOn} aria-label="AI Vote"
-          disabled={finished} title="Advisory only. Pilot motion markers are never judge votes."
-          onClick={() => {
-            motionEnabled.current = !isOn;
-            if (isOn) {
-              markers.current = [];
-              setClip(current => current ? { ...current, markers: [] } : null);
-            }
-            setEnabled(!isOn);
-          }}>AI Vote: {isOn ? 'On' : 'Off'}</button>}
+        {camera && <span className="text-xs text-emerald-300">{camera.width ?? '?'} × {camera.height ?? '?'} · {Math.round(camera.frameRate ?? 0) || '?'} fps</span>}
       </div>
-      <dialog ref={dialog} aria-labelledby={titleId} onClose={() => player.current?.pause()} onKeyDown={event => event.stopPropagation()}
-        className="m-auto w-[min(54rem,calc(100%-1.5rem))] rounded-xl border border-white/15 bg-[#10121b] p-4 text-white backdrop:bg-black/75">
-        <div className="flex flex-wrap justify-between gap-3">
-          <div>
-            <h2 id={titleId} className="text-lg font-bold">{boutLabel ? 'Kumite Video Review' : 'Video Review Camera Setup'}</h2>
-            {boutLabel && <p className="text-sm text-gray-300">{boutLabel} · AI Vote {isOn ? 'On' : 'Off'} · Advisory only</p>}
+      {error && <p role="alert" className="mt-3 text-sm text-amber-300">{error}</p>}
+      <video ref={live} muted autoPlay playsInline aria-label="Local camera preview"
+        className={camera && !clip ? 'mt-3 max-h-[42vh] w-full rounded bg-black object-contain' : 'hidden'} />
+      {clip && (
+        <div className="mt-3 space-y-2">
+          <video key={clip.url} ref={player} src={clip.url} controls playsInline muted aria-label="Bout replay"
+            className="max-h-[42vh] w-full rounded bg-black" />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" className={button} onClick={() => step(-1)}>Previous frame</button>
+            <button type="button" className={button} onClick={() => step(1)}>Next frame</button>
+            <button type="button" className={button} onClick={() => { if (player.current) player.current.playbackRate = 0.5; }}>½ speed</button>
+            <button type="button" className={button} onClick={() => { if (player.current) player.current.playbackRate = 1; }}>Normal speed</button>
+            <button type="button" className={button} onClick={() => {
+              URL.revokeObjectURL(clip.url);
+              clipUrl.current = '';
+              setClip(null);
+            }}>Back to live camera</button>
           </div>
-          <button type="button" className={button} onClick={() => { player.current?.pause(); dialog.current?.close(); }}>Close</button>
+          {enabled && clip.markerVersion === markerVersion && clip.markers.length > 0 && <ul aria-label="Experimental motion markers" className="flex flex-wrap gap-1.5">
+            {clip.markers.map(({ seek, clock }, i) => <li key={i}><button type="button" className={button}
+              onClick={() => { if (player.current) player.current.currentTime = Math.max(0, seek - 0.35); }}>
+              Motion · {formatReviewClock(clock)} on clock
+            </button></li>)}
+          </ul>}
         </div>
-        <p className="my-3 text-sm text-gray-300">
-          Video stays on this PC in a short memory buffer. No audio is captured. Closing this panel keeps the camera on; use Stop camera to release it.
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="text-xs">Camera{' '}
-            <select value={deviceId} onChange={event => setDeviceId(event.target.value)} disabled={starting || !!camera}
-              className="rounded border border-white/20 bg-gray-900 p-1.5">
-              <option value="">System default</option>
-              {devices.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `Camera ${index + 1}`}</option>)}
-            </select>
-          </label>
-          {camera
-            ? <button type="button" className={button} onClick={stopCamera}>Stop camera</button>
-            : <button type="button" className={button} onClick={startCamera} disabled={starting}>{starting ? 'Connecting…' : 'Start camera'}</button>}
-          <button type="button" className={button} disabled={!camera || capturing} onClick={capture}>
-            {capturing ? 'Preparing replay…' : 'Replay recent action'}
-          </button>
-          {camera && <span className="text-xs text-emerald-300">{camera.width ?? '?'} × {camera.height ?? '?'} · {Math.round(camera.frameRate ?? 0) || '?'} fps</span>}
-        </div>
-        {error && <p role="alert" className="mt-3 text-sm text-amber-300">{error}</p>}
-        <video ref={live} muted autoPlay playsInline aria-label="Local camera preview"
-          className={camera && !clip ? 'mt-3 max-h-[42vh] w-full rounded bg-black object-contain' : 'hidden'} />
-        {clip && (
-          <div className="mt-3 space-y-2">
-            <video key={clip.url} ref={player} src={clip.url} controls playsInline muted aria-label="Bout replay"
-              className="max-h-[42vh] w-full rounded bg-black" />
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button type="button" className={button} onClick={() => step(-1)}>Previous frame</button>
-              <button type="button" className={button} onClick={() => step(1)}>Next frame</button>
-              <button type="button" className={button} onClick={() => { if (player.current) player.current.playbackRate = 0.5; }}>½ speed</button>
-              <button type="button" className={button} onClick={() => { if (player.current) player.current.playbackRate = 1; }}>Normal speed</button>
-              <button type="button" className={button} onClick={() => {
-                URL.revokeObjectURL(clip.url);
-                clipUrl.current = '';
-                setClip(null);
-              }}>Back to live camera</button>
-            </div>
-            {isOn && clip.markers.length > 0 && <ul aria-label="Experimental motion markers" className="flex flex-wrap gap-1.5">
-              {clip.markers.map(({ seek, clock }, i) => <li key={i}><button type="button" className={button}
-                onClick={() => { if (player.current) player.current.currentTime = Math.max(0, seek - 0.35); }}>
-                Motion · {formatReviewClock(clock)} on clock
-              </button></li>)}
-            </ul>}
-          </div>
-        )}
-        <p className="mt-3 text-xs text-gray-300">Pilot: AI Vote flags motion for replay only. It does not identify athlete, technique, or WKF points.</p>
-      </dialog>
-    </>
+      )}
+    </section>
   );
 }

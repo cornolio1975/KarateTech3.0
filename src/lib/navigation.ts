@@ -467,17 +467,15 @@ export const NAV_MODULES: NavModule[] = [
 // ─── Utilities ──────────────────────────────────────────────────────────────
 
 /** Filter nav modules by user role */
-export function filterNavByRole(modules: NavModule[], role: NavRole | null): NavModule[] {
-  if (!role) return modules;
-  // Superadmin sees everything
-  if (role === 'Superadmin') return modules;
+export function filterNavByRole(modules: NavModule[], role: NavRole | null, canReview = false): NavModule[] {
   return modules
     .map(mod => ({
       ...mod,
       sections: mod.sections
         .map(sec => ({
           ...sec,
-          items: sec.items.filter(item => !item.roles || item.roles.includes(role)),
+          items: sec.items.filter(item => (canReview || item.id !== 'video-review') &&
+            (!role || role === 'Superadmin' || !item.roles || item.roles.includes(role))),
         }))
         .filter(sec => sec.items.length > 0),
     }))

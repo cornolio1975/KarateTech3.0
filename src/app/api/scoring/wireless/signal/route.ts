@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { authorizeWirelessOperator, checkRateLimit, UUID_RE } from '@/lib/controllers/serverAuth';
+import { authorizeWirelessOperator, BOUT_ID_RE, checkRateLimit, UUID_RE } from '@/lib/controllers/serverAuth';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
     !UUID_RE.test(tournamentId) ||
     !tatamiId ||
     tatamiId.length > 50 ||
-    !UUID_RE.test(boutId) ||
+    !BOUT_ID_RE.test(boutId) ||
     !['J1', 'J2', 'J3', 'J4'].includes(judgeId) ||
     !UUID_RE.test(sessionId) ||
     !['AKA', 'AO'].includes(colour) ||

@@ -12,6 +12,7 @@ import { db, supabase } from '@/db/dbClient';
 import type { Bout, Participant } from '@/db/types';
 import { BrowserGamepadAdapter } from '@/lib/controllers/browserAdapter';
 import { ADAPTER_CATALOG } from '@/lib/controllers/adapters';
+import { publishArmedWirelessState, publishWirelessJudgeSignal } from '@/lib/controllers/liveSync';
 import { GestureDecoder, type Colour, type JudgeId, type JudgeSignal, type LogicalButton, type Value } from '@/lib/controllers/gesture';
 import {
   UniversalControllerManager,
@@ -256,6 +257,16 @@ export default function WirelessClickersWorkspace() {
     async (signal: JudgeSignal) => {
       if (!sessionTokenId) return;
       triggerSignalPopup(signal.judgeId, signal.colour, signal.value, 'LIVE WKF 4-JUDGE');
+      publishWirelessJudgeSignal({
+        tournamentId: signal.tournamentId,
+        tatamiId: signal.tatamiId,
+        boutId: signal.boutId,
+        eventId: signal.eventId,
+        judgeId: signal.judgeId,
+        colour: signal.colour,
+        value: signal.value,
+        timestamp: Date.now(),
+      });
       const tempStatus = 'SENDING';
       setLiveSignals(prev => [
         {
@@ -363,6 +374,22 @@ export default function WirelessClickersWorkspace() {
       setSessionTokenId(null);
       setGatewayStatus('DISARMED');
       setStatusBanner(reasonLabel);
+      if (activeTournamentId) {
+        publishArmedWirelessState({
+          tournamentId: activeTournamentId,
+          tatamiId: effectiveTatami,
+          boutId: selectedBoutId || '',
+          scoringMode: 'manual',
+          wirelessEnabled: false,
+          sessionTokenId: null,
+          chordWindowMs,
+          agreementWindowMs,
+          judgeDevices,
+          judgeProfileIds,
+          profiles,
+          updatedAt: Date.now(),
+        });
+      }
       if (activeTournamentId) {
         const headers = await authHeaders();
         await fetch('/api/scoring/wireless/config', {
@@ -683,6 +710,20 @@ export default function WirelessClickersWorkspace() {
       setScoringMode(targetMode);
       setGatewayStatus('ARMED');
       setStatusBanner(`ARMED (${targetMode.toUpperCase()} MODE) — 4 controllers verified on Tatami ${effectiveTatami}.`);
+      publishArmedWirelessState({
+        tournamentId: activeTournamentId,
+        tatamiId: effectiveTatami,
+        boutId: activeBout.id,
+        scoringMode: targetMode,
+        wirelessEnabled: true,
+        sessionTokenId: json.config.session_token_id ?? null,
+        chordWindowMs,
+        agreementWindowMs,
+        judgeDevices,
+        judgeProfileIds,
+        profiles,
+        updatedAt: Date.now(),
+      });
     } catch (err: any) {
       manager.disable('ERROR');
       setWirelessEnabled(false);

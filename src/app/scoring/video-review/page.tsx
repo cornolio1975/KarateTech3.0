@@ -5,11 +5,11 @@ import { Video } from 'lucide-react';
 import { useTournament } from '@/context/TournamentContext';
 import PageHeader from '@/components/PageHeader';
 import KumiteVideoReview from '@/components/KumiteVideoReview';
-import { canOpenVideoReview } from '@/lib/video-review/pilot';
+import { useKumiteVideoReviewAccess } from '@/lib/video-review/access';
 
 export default function VideoReviewPage() {
-  const { isLoggedIn, isAuthInitialized, userRole, canModify, tatamiId } = useTournament();
-  const allowed = canOpenVideoReview(isLoggedIn, userRole, canModify);
+  const { isAuthInitialized, tatamiId } = useTournament();
+  const { enabled, canReview } = useKumiteVideoReviewAccess();
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -21,7 +21,7 @@ export default function VideoReviewPage() {
       />
       <section className="mx-auto mt-6 max-w-3xl rounded-xl border border-border bg-card p-6">
         <h2 className="mb-2 text-lg font-bold">AI Vote</h2>
-        {!isAuthInitialized ? <p>Checking operator access…</p> : allowed ? <>
+        {!isAuthInitialized ? <p>Checking operator access…</p> : canReview ? <>
           <p className="mb-4 text-sm text-muted-foreground">
             Test the camera here, then open a bout in Scoreboard Control for live review. AI Vote starts off for every bout and never changes the official score.
           </p>
@@ -29,7 +29,7 @@ export default function VideoReviewPage() {
             <KumiteVideoReview />
             <Link className="text-sm font-semibold text-primary underline" href="/dashboard/scoreboard">Open Kumite bouts</Link>
           </div>
-        </> : <p>Sign in as an authorized operator to set up the camera.</p>}
+        </> : <p>{enabled ? 'Sign in as an authorized operator to set up the camera.' : 'Kumite Video Review is disabled on this browser.'}</p>}
       </section>
     </div>
   );

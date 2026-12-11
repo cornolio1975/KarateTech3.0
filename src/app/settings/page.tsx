@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useTournament, SystemUser, AccessibilitySettings } from '@/context/TournamentContext';
+import { useKumiteVideoReviewAccess } from '@/lib/video-review/access';
 import { db, basePath, supabase } from '@/db/dbClient';
 import { 
   Save, Trash2, ShieldAlert, UserPlus, Edit2, Check, X, 
@@ -21,6 +22,7 @@ export default function SettingsPage() {
     canModify
   } = useTournament();
 
+  const videoReview = useKumiteVideoReviewAccess();
   const [localName, setLocalName] = useState(tournamentName);
   const [localStream, setLocalStream] = useState(liveStreamUrl);
   const [localLogo, setLocalLogo] = useState(logoUrl);
@@ -449,6 +451,22 @@ export default function SettingsPage() {
         >
           {message.text}
         </div>
+      )}
+
+      {videoReview.canConfigure && (
+        <section className="rounded-xl border border-border bg-card p-6">
+          <label className="flex items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" checked={videoReview.enabled} onChange={event => {
+              try {
+                videoReview.setEnabled(event.target.checked);
+              } catch {
+                setMessage({ type: 'error', text: 'Could not save the video review setting on this browser.' });
+              }
+            }} />
+            Enable Kumite Video Review and AI Vote
+          </label>
+          <p className="mt-2 text-xs text-muted-foreground">Applies immediately to this browser, including other open tabs.</p>
+        </section>
       )}
 
       {/* Main Settings Form */}

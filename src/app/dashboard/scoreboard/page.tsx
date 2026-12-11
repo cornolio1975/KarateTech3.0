@@ -5,10 +5,12 @@ import Link from 'next/link';
 import { db } from '@/db/dbClient';
 import { Bout, Participant, Category, Club, isKumiteCategory, isKataCategory } from '@/db/types';
 import { Zap, Play, Check, ShieldAlert, Award, ArrowRight, RefreshCw, Calendar, MapPin, Tv, RotateCcw, Maximize2, Minimize2, Activity, Video, Users, List, Flag, Clock } from 'lucide-react';
+import { useKumiteVideoReviewAccess } from '@/lib/video-review/access';
 import { useTournament } from '@/context/TournamentContext';
 
 export default function ScoreboardDashboardPage() {
   const { tournamentName, consoleTheme } = useTournament();
+  const { canReview } = useKumiteVideoReviewAccess();
   const [mounted, setMounted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [bouts, setBouts] = useState<Bout[]>([]);
@@ -17,7 +19,9 @@ export default function ScoreboardDashboardPage() {
   const [clubs, setClubs] = useState<Club[]>([]);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   // KT3.0 — tab navigation
-  const [scoreboardActiveTab, setScoreboardActiveTab] = useState<'live' | 'judges' | 'referee' | 'timer' | 'video_review' | 'events' | 'result'>('live');
+  const [selectedTab, setScoreboardActiveTab] = useState<'live' | 'judges' | 'referee' | 'timer' | 'video_review' | 'events' | 'result'>('live');
+
+  const scoreboardActiveTab = selectedTab === 'video_review' && !canReview ? 'live' : selectedTab;
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -190,7 +194,7 @@ export default function ScoreboardDashboardPage() {
             { id: 'video_review', label: 'Video Review', icon: <Video className="h-4 w-4" /> },
             { id: 'events', label: 'Events', icon: <List className="h-4 w-4" /> },
             { id: 'result', label: 'Result', icon: <Award className="h-4 w-4" /> },
-          ].map((tab) => (
+          ].filter(tab => canReview || tab.id !== 'video_review').map((tab) => (
             <button
               key={tab.id}
               onClick={() => setScoreboardActiveTab(tab.id as any)}

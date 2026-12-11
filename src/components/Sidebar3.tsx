@@ -13,6 +13,7 @@ import {
   ChevronDown, LogOut, Radio, Gamepad2,
 } from 'lucide-react';
 import { useTournament } from '@/context/TournamentContext';
+import { useKumiteVideoReviewAccess } from '@/lib/video-review/access';
 import { basePath } from '@/db/dbClient';
 import {
   NAV_MODULES, filterNavByRole, CO_ADMIN_ALLOWED_PATHS, CLUB_ALLOWED_PATHS, OBSERVER_ALLOWED_PATHS,
@@ -170,6 +171,7 @@ export default function Sidebar3({ isOpen, onClose }: Sidebar3Props) {
   const pathname = usePathname();
   const { userRole, userEmail, tatamiId, takeoverTatami, logout, logoUrl } = useTournament();
 
+  const { canReview } = useKumiteVideoReviewAccess();
   const isTatamiAccount  = userRole === 'Co-Admin';
   const isClubAccount    = userRole === 'Club';
   const isObserver       = userRole === 'Viewer';
@@ -177,7 +179,7 @@ export default function Sidebar3({ isOpen, onClose }: Sidebar3Props) {
 
   // Build nav modules filtered by role
   const role: NavRole | null = (userRole as NavRole) ?? null;
-  let navModules = filterNavByRole(NAV_MODULES, role);
+  let navModules = filterNavByRole(NAV_MODULES, role, canReview);
 
   // Co-Admin (tatami operator) without takeover — restrict to allowed paths
   if (isTatamiAccount && !takeoverTatami) {

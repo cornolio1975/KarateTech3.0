@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { authorizeWirelessOperator, checkRateLimit, UUID_RE } from '@/lib/controllers/serverAuth';
+import { authorizeWirelessOperator, BOUT_ID_RE, checkRateLimit, UUID_RE } from '@/lib/controllers/serverAuth';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -69,7 +69,7 @@ export async function POST(request: Request) {
     !tatamiId ||
     tatamiId.length > 50 ||
     !['manual', 'wireless', 'hybrid'].includes(scoringMode) ||
-    (activeBoutId && !UUID_RE.test(activeBoutId)) ||
+    (activeBoutId && !BOUT_ID_RE.test(activeBoutId)) ||
     chordWindowMs < 50 ||
     chordWindowMs > 300 ||
     agreementWindowMs < 500 ||
@@ -93,17 +93,36 @@ export async function POST(request: Request) {
     if (!activeBoutId) {
       return NextResponse.json({ success: false, error: 'An active bout is required to arm wireless scoring.' }, { status: 422 });
     }
-    const { data: bout, error: boutErr } = await auth.serviceDb
-      .from('bouts')
-      .select('id, tournament_id, status')
-      .eq('id', activeBoutId)
-      .eq('tournament_id', tournamentId)
-      .maybeSingle();
+    let boutStatus: string | null = null;
+    if (UUID_RE.test(activeBoutId)) {
+      const { data: bout, error: boutErr } = await auth.serviceDb
+        .from('bouts')
+        .select('id, tournament_id, status')
+        .eq('id', activeBoutId)
+        .eq('tournament_id', tournamentId)
+        .maybeSingle();
 
-    if (boutErr || !bout) {
-      return NextResponse.json({ success: false, error: 'Active bout does not belong to this tournament.' }, { status: 404 });
+      if (boutErr) {
+        return NextResponse.json({ success: false, error: 'Failed to verify active bout.' }, { status: 500 });
+      }
+      if (!bout) {
+        return NextResponse.json({ success: false, error: 'Active bout does not belong to this tournament.' }, { status: 404 });
+      }
+      boutStatus = bout.status;
+    } else {
+      // KarateTech mockStore / tournament_databases bouts use string IDs (e.g. bout-<catId>-1-<ts>)
+      const { data: td } = await auth.serviceDb
+        .from('tournament_databases')
+        .select('data_blob')
+        .eq('tournament_id', tournamentId)
+        .maybeSingle();
+      const blobBouts = Array.isArray((td as any)?.data_blob?.bouts) ? (td as any).data_blob.bouts : [];
+      const blobBout = blobBouts.find((b: any) => b?.id === activeBoutId);
+      if (blobBout?.status) {
+        boutStatus = String(blobBout.status);
+      }
     }
-    if (bout.status === 'Completed') {
+    if (boutStatus === 'Completed') {
       return NextResponse.json({ success: false, error: 'Cannot arm wireless scoring on a completed bout.' }, { status: 409 });
     }
     sessionTokenId = randomUUID();
