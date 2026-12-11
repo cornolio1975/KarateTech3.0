@@ -148,6 +148,8 @@ export default function WirelessClickersWorkspace() {
   const [calTestedGestures, setCalTestedGestures] = useState<Set<string>>(new Set());
   const [calProfileName, setCalProfileName] = useState('Calibrated Controller Profile');
   const calDecoderRef = useRef<GestureDecoder | null>(null);
+  const autoAssignUntilRef = useRef<number>(0);
+  const [autoAssignListening, setAutoAssignListening] = useState(false);
 
   // Profiles import/export & editing
   const [importJson, setImportJson] = useState('');
@@ -436,31 +438,12 @@ export default function WirelessClickersWorkspace() {
     [activeTournamentId, effectiveTatami, selectedBoutId, chordWindowMs, agreementWindowMs]
   );
 
-  // Tab visibility protection (disarms live tournament scoring if tab hidden; never breaks setup dropdowns)
-  useEffect(() => {
-    const onVisibility = () => {
-      if (document.visibilityState !== 'visible' && wirelessEnabled) {
-        void emergencyDisarm('Browser tab hidden — wireless scoring suspended safely. Manual fallback active.');
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [wirelessEnabled, emergencyDisarm]);
-
-  // Auto-clear judge lamps & popup after 2.2s
+  // Auto-clear floating toast popup after 2.2s (judge lamps stay locked until Admin refreshes)
   useEffect(() => {
     if (!incomingPopup) return;
     const timer = setTimeout(() => {
       const cutoff = Date.now() - 2100;
       setIncomingPopup(prev => (prev && prev.at <= cutoff ? null : prev));
-      setJudgeLamps(prev => ({
-        J1: prev.J1 && prev.J1.at > cutoff ? prev.J1 : null,
-        J2: prev.J2 && prev.J2.at > cutoff ? prev.J2 : null,
-        J3: prev.J3 && prev.J3.at > cutoff ? prev.J3 : null,
-        J4: prev.J4 && prev.J4.at > cutoff ? prev.J4 : null,
-      }));
     }, 2200);
     return () => clearTimeout(timer);
   }, [incomingPopup]);
@@ -491,6 +474,33 @@ export default function WirelessClickersWorkspace() {
         // Auto-bind first detected controller to J1 in 1-Controller Test Mode if J1 is unassigned
         if (soloTestActive && !judgeDevices.J1 && list.length > 0) {
           setJudgeDevices(prev => (prev.J1 ? prev : { ...prev, J1: list[0] }));
+        }
+
+        // 1-click "Connect & Assign All" 10s wake-listen auto-assignment
+        if (!wirelessEnabled && autoAssignUntilRef.current > 0) {
+          if (Date.now() > autoAssignUntilRef.current) {
+            autoAssignUntilRef.current = 0;
+            setAutoAssignListening(false);
+          } else if (list.length > 0) {
+            const mappedCount = JUDGES.filter(j => Boolean(judgeDevices[j] && list.includes(judgeDevices[j]))).length;
+            if (mappedCount < 4 && list.length > mappedCount) {
+              const nextDevices: Record<JudgeId, string> = {
+                J1: list[0] || '',
+                J2: list[1] || '',
+                J3: list[2] || '',
+                J4: list[3] || '',
+              };
+              setJudgeDevices(nextDevices);
+              const count = Math.min(list.length, 4);
+              if (count >= 4) {
+                autoAssignUntilRef.current = 0;
+                setAutoAssignListening(false);
+                setStatusBanner('Connected & auto-assigned 4/4 controllers (J1–J4). Ready to arm Wireless or Hybrid mode.');
+              } else {
+                setStatusBanner(`Listening... Assigned ${count}/4 controllers. Press any button on remaining controllers.`);
+              }
+            }
+          }
         }
 
         // Update neutral status per assigned judge outside render
@@ -1090,19 +1100,26 @@ export default function WirelessClickersWorkspace() {
                     previewDecodersRef.current = { J1: null, J2: null, J3: null, J4: null };
                     const count = Math.min(list.length, 4);
                     setModeFeedback(null);
+                    if (count < 4) {
+                      autoAssignUntilRef.current = Date.now() + 10_000;
+                      setAutoAssignListening(true);
+                    } else {
+                      autoAssignUntilRef.current = 0;
+                      setAutoAssignListening(false);
+                    }
                     setStatusBanner(
                       count === 4
                         ? 'Connected & auto-assigned 4/4 controllers (J1–J4). Ready to arm Wireless or Hybrid mode.'
                         : count > 0
-                          ? `Detected & assigned ${count}/4 controllers (J1–J${count}). Press any button on remaining controllers to wake them, then click Connect & Assign All again.`
-                          : 'No controllers detected yet. Press any button on each wireless controller to wake it, then click Connect & Assign All.'
+                          ? `Assigned ${count}/4 controllers. Listening 10s — press any button on remaining controllers to auto-assign.`
+                          : 'Listening 10s — press any button on each wireless controller to wake and auto-assign J1–J4.'
                     );
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-400/40 text-emerald-300 text-xs font-black uppercase tracking-wider cursor-pointer transition"
                   title="Refresh gamepads and auto-assign J1–J4"
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Connect & Assign All
+                  <RefreshCw className={`h-3.5 w-3.5 ${autoAssignListening ? 'animate-spin' : ''}`} />
+                  {autoAssignListening ? 'Listening for J1–J4...' : 'Connect & Assign All'}
                 </button>
               </div>
 
