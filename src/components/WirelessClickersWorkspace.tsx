@@ -346,6 +346,9 @@ export default function WirelessClickersWorkspace() {
     [sessionTokenId, judgeDevices, triggerSignalPopup]
   );
 
+  const deliverSignalRef = useRef<(signal: JudgeSignal) => Promise<void>>(async () => {});
+  deliverSignalRef.current = deliverSignal;
+
   useEffect(() => {
     setMounted(true);
     const loaded = loadStoredProfiles();
@@ -362,7 +365,7 @@ export default function WirelessClickersWorkspace() {
     const adapter = new BrowserGamepadAdapter();
     adapterRef.current = adapter;
     const manager = new UniversalControllerManager(s => {
-      void deliverSignal(s);
+      void deliverSignalRef.current(s);
     });
     managerRef.current = manager;
 
@@ -373,7 +376,7 @@ export default function WirelessClickersWorkspace() {
       manager.disable('MANUAL_DISABLE');
       adapter.dispose();
     };
-  }, [deliverSignal, loadLiveContext, loadServerConfig]);
+  }, [loadLiveContext, loadServerConfig]);
 
   useEffect(() => {
     let ch: BroadcastChannel | null = null;
