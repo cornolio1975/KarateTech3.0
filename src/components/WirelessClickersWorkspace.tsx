@@ -12,7 +12,12 @@ import { db, supabase } from '@/db/dbClient';
 import type { Bout, Participant } from '@/db/types';
 import { BrowserGamepadAdapter } from '@/lib/controllers/browserAdapter';
 import { ADAPTER_CATALOG } from '@/lib/controllers/adapters';
-import { publishArmedWirelessState, publishWirelessJudgeSignal } from '@/lib/controllers/liveSync';
+import {
+  publishArmedWirelessState,
+  publishWirelessJudgeSignal,
+  WIRELESS_SYNC_CHANNEL,
+  type WirelessSyncMessage,
+} from '@/lib/controllers/liveSync';
 import { GestureDecoder, type Colour, type JudgeId, type JudgeSignal, type LogicalButton, type Value } from '@/lib/controllers/gesture';
 import {
   UniversalControllerManager,
@@ -247,8 +252,11 @@ export default function WirelessClickersWorkspace() {
       const label = value === 1 ? 'YUKO (+1)' : value === 2 ? 'WAZA-ARI (+2)' : 'IPPON (+3)';
       const nowMs = Date.now();
       const id = `${judgeId}-${nowMs}-${Math.random().toString(36).slice(2, 6)}`;
-      setIncomingPopup({ id, judgeId, colour, value, label, modeLabel, at: nowMs });
-      setJudgeLamps(prev => ({ ...prev, [judgeId]: { colour, value, at: nowMs } }));
+      setJudgeLamps(prev => {
+        if (prev[judgeId]) return prev;
+        setIncomingPopup({ id, judgeId, colour, value, label, modeLabel, at: nowMs });
+        return { ...prev, [judgeId]: { colour, value, at: nowMs } };
+      });
     },
     []
   );
@@ -364,6 +372,23 @@ export default function WirelessClickersWorkspace() {
       adapter.dispose();
     };
   }, [deliverSignal, loadLiveContext, loadServerConfig]);
+
+  useEffect(() => {
+    let ch: BroadcastChannel | null = null;
+    try {
+      ch = new BroadcastChannel(WIRELESS_SYNC_CHANNEL);
+      ch.onmessage = (ev: MessageEvent<WirelessSyncMessage>) => {
+        if (ev.data?.type === 'REFRESH_JUDGES') {
+          setJudgeLamps({ J1: null, J2: null, J3: null, J4: null });
+          setIncomingPopup(null);
+          setAgreementBanner('Waiting for signals...');
+        }
+      };
+    } catch {
+      // BroadcastChannel unavailable
+    }
+    return () => ch?.close();
+  }, []);
 
   // Emergency OFF & cleanup on bout/tatami change, focus loss, or visibility change
   const emergencyDisarm = useCallback(
@@ -1186,7 +1211,7 @@ export default function WirelessClickersWorkspace() {
                           : 'bg-black/40 border-white/10 text-white/40'
                       }`}
                     >
-                      <div className="text-xs font-black">{j}</div>
+                      <div className="text-xs font-black">{j}{lamp ? ' 🔒' : ''}</div>
                       <div className="text-[11px] font-bold mt-0.5">{lampText}</div>
                     </div>
                   );

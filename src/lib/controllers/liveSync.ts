@@ -33,7 +33,8 @@ export type WirelessSyncMessage =
       colour: 'AKA' | 'AO';
       value: 1 | 2 | 3;
       timestamp: number;
-    };
+    }
+  | { type: 'REFRESH_JUDGES' };
 
 export function readArmedWirelessState(): ArmedWirelessState | null {
   if (typeof window === 'undefined') return null;

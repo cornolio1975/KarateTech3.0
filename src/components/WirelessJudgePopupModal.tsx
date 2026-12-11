@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { CheckCircle2, PauseCircle, ShieldAlert, X } from 'lucide-react';
+import { CheckCircle2, Lock, PauseCircle, RefreshCw, ShieldAlert, X } from 'lucide-react';
 import type { JudgeId, Value } from '@/lib/controllers/gesture';
 
 export interface JudgeBoxSignal {
@@ -25,6 +25,7 @@ interface WirelessJudgePopupModalProps {
   akaName?: string;
   aoName?: string;
   onAward: (side: 'aka' | 'ao', points: Value) => void;
+  onRefresh: () => void;
   onDismiss: () => void;
 }
 
@@ -43,6 +44,7 @@ export default function WirelessJudgePopupModal({
   akaName,
   aoName,
   onAward,
+  onRefresh,
   onDismiss,
 }: WirelessJudgePopupModalProps) {
   if (!isOpen) return null;
@@ -93,8 +95,9 @@ export default function WirelessJudgePopupModal({
                         : 'bg-white/5 border-white/10 text-white/40'
                   }`}
                 >
-                  <span className="text-xs font-black uppercase tracking-widest mb-2 opacity-80">
+                  <span className="text-xs font-black uppercase tracking-widest mb-2 opacity-80 inline-flex items-center gap-1">
                     {j}
+                    {sig && <Lock className="w-3 h-3 text-amber-300" />}
                   </span>
                   {sig ? (
                     <>
@@ -107,6 +110,9 @@ export default function WirelessJudgePopupModal({
                       </span>
                       <span className="mt-1 text-sm font-extrabold text-white">
                         {formatValueLabel(sig.value)}
+                      </span>
+                      <span className="mt-1.5 px-2 py-0.5 rounded bg-black/40 border border-white/15 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                        Locked
                       </span>
                     </>
                   ) : (
@@ -185,13 +191,23 @@ export default function WirelessJudgePopupModal({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={onDismiss}
-              className="px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase tracking-wider cursor-pointer"
-            >
-              Dismiss / No Score
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onRefresh}
+                className="inline-flex items-center gap-1.5 px-4 py-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-black text-xs uppercase tracking-wider cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Refresh All Judges
+              </button>
+              <button
+                type="button"
+                onClick={onDismiss}
+                className="px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase tracking-wider cursor-pointer"
+              >
+                Dismiss / No Score
+              </button>
+            </div>
           </div>
         </div>
       </div>

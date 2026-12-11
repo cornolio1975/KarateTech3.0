@@ -205,6 +205,13 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
     wirelessBoxesRef.current = empty;
     setWirelessJudgeBoxes(empty);
     setWirelessPopupOpen(false);
+    try {
+      const ch = new BroadcastChannel(WIRELESS_SYNC_CHANNEL);
+      ch.postMessage({ type: 'REFRESH_JUDGES' } satisfies WirelessSyncMessage);
+      ch.close();
+    } catch {
+      // BroadcastChannel unavailable
+    }
   }, []);
 
   const handleIncomingWirelessSignal = useCallback(
@@ -216,16 +223,15 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
         if (first) seenWirelessEventsRef.current.delete(first);
       }
 
-      const now = Date.now();
-      const windowMs = armedWireless?.agreementWindowMs ?? 1500;
       const base = wirelessBoxesRef.current;
+      // Lock each judge's result once submitted until Admin refreshes all judges
+      if (base[sig.judgeId] !== null) return;
+
+      const now = Date.now();
       const next: Record<JudgeId, JudgeBoxSignal | null> = {
-        J1: base.J1 && (wirelessPopupOpenRef.current || now - base.J1.at <= windowMs) ? base.J1 : null,
-        J2: base.J2 && (wirelessPopupOpenRef.current || now - base.J2.at <= windowMs) ? base.J2 : null,
-        J3: base.J3 && (wirelessPopupOpenRef.current || now - base.J3.at <= windowMs) ? base.J3 : null,
-        J4: base.J4 && (wirelessPopupOpenRef.current || now - base.J4.at <= windowMs) ? base.J4 : null,
+        ...base,
+        [sig.judgeId]: { colour: sig.colour, value: sig.value, at: now },
       };
-      next[sig.judgeId] = { colour: sig.colour, value: sig.value, at: now };
       wirelessBoxesRef.current = next;
       setWirelessJudgeBoxes(next);
 
@@ -245,7 +251,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
         }
       }
     },
-    [armedWireless?.agreementWindowMs, computeWirelessAgreement, onLogEvent]
+    [computeWirelessAgreement, onLogEvent]
   );
 
   useEffect(() => {
@@ -2026,6 +2032,20 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
             <span>Referee Screen</span>
           </button>
 
+          {armedWireless?.wirelessEnabled && armedWireless.boutId === (bout?.id || boutId) && (
+            <button
+              type="button"
+              onClick={resetWirelessBoxes}
+              className="flex items-center gap-1 px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-300 rounded-lg text-[10px] font-black uppercase tracking-wider transition cursor-pointer"
+              title="Refresh / unlock all 4 judge signals for the next click"
+            >
+              <RefreshCw className="h-3 w-3" />
+              <span>
+                Refresh Judges ({Object.values(wirelessJudgeBoxes).filter(Boolean).length}/4)
+              </span>
+            </button>
+          )}
+
           {canReview && !isLockedByOther && (
             <KumiteVideoReview
               key={`${activeTournamentId ?? ''}:${bout.id}:${reviewAttempt}`}
@@ -2873,6 +2893,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
           handleAddScore(side, points);
           resetWirelessBoxes();
         }}
+        onRefresh={resetWirelessBoxes}
         onDismiss={resetWirelessBoxes}
       />
     </div>
