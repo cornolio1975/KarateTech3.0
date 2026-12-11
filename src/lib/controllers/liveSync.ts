@@ -34,7 +34,21 @@ export type WirelessSyncMessage =
       value: 1 | 2 | 3;
       timestamp: number;
     }
-  | { type: 'REFRESH_JUDGES' };
+  | { type: 'REFRESH_JUDGES' }
+  | {
+      type: 'JUDGE_PANEL_STATE';
+      isOpen: boolean;
+      signals: Record<JudgeId, { colour: 'AKA' | 'AO'; value: 1 | 2 | 3; at: number } | null>;
+      agreement: {
+        status: 'PENDING' | 'AGREED' | 'AIUCHI_CONFLICT';
+        colour: 'AKA' | 'AO' | null;
+        value: 1 | 2 | 3 | null;
+        akaCount: number;
+        aoCount: number;
+      };
+      akaName?: string;
+      aoName?: string;
+    };
 
 export function readArmedWirelessState(): ArmedWirelessState | null {
   if (typeof window === 'undefined') return null;

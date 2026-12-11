@@ -7,6 +7,8 @@ import { Bout, Participant, Category, Club, DisplayPlaylist, DisplayPlaylistSlid
 import { ShieldAlert, Zap, Award, Trophy, Volume2, Maximize2, Minimize2, Play, Pause, SkipForward, SkipBack, Monitor, Clock, Timer, Layers, Calendar, Flag, UserSquare2, X, Users, Globe, Palette, ArrowLeft } from 'lucide-react';
 import { useTournament, ConsoleTheme } from '@/context/TournamentContext';
 import { localStore } from '@/db/localStore';
+import WirelessJudgePopupModal from '@/components/WirelessJudgePopupModal';
+import { WIRELESS_SYNC_CHANNEL, type WirelessSyncMessage } from '@/lib/controllers/liveSync';
 
 const OFFICIAL_WKF_KATAS = [
   'Anan', 'Anan Dai', 'Ananko', 'Aoyagi', 'Bassai', 'Bassai Dai', 'Bassai Sho', 'Chatanyara Kushanku',
@@ -242,6 +244,24 @@ function SpectatorDisplayContent() {
   const [winMethod, setWinMethod] = useState<string>('');
   const [resultConfirmed, setResultConfirmed] = useState<boolean>(false);
   const [isIdle, setIsIdle] = useState<boolean>(false);
+  const [judgePanelOverlay, setJudgePanelOverlay] = useState<Extract<WirelessSyncMessage, { type: 'JUDGE_PANEL_STATE' }> | null>(null);
+
+  useEffect(() => {
+    let ch: BroadcastChannel | null = null;
+    try {
+      ch = new BroadcastChannel(WIRELESS_SYNC_CHANNEL);
+      ch.onmessage = (ev: MessageEvent<WirelessSyncMessage>) => {
+        if (ev.data?.type === 'JUDGE_PANEL_STATE') {
+          setJudgePanelOverlay(ev.data.isOpen ? ev.data : null);
+        } else if (ev.data?.type === 'REFRESH_JUDGES') {
+          setJudgePanelOverlay(null);
+        }
+      };
+    } catch {
+      // BroadcastChannel unavailable
+    }
+    return () => ch?.close();
+  }, []);
 
   // Live Wall Clock for Category Completed / Arena Standby Screen
   const [wallClockTime, setWallClockTime] = useState<string>('');
@@ -2777,6 +2797,16 @@ function SpectatorDisplayContent() {
   )}
 
 </div>
+      {judgePanelOverlay?.isOpen && (
+        <WirelessJudgePopupModal
+          readOnly
+          isOpen={judgePanelOverlay.isOpen}
+          signals={judgePanelOverlay.signals}
+          agreement={judgePanelOverlay.agreement}
+          akaName={judgePanelOverlay.akaName}
+          aoName={judgePanelOverlay.aoName}
+        />
+      )}
     </ScaleWrapper>
   );
 }
