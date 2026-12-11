@@ -201,6 +201,65 @@ export default function OperatorConsolePage() {
   const [isDockSelectorOpen, setIsDockSelectorOpen] = useState(false);
   const [dockSelectorSearch, setDockSelectorSearch] = useState('');
 
+  // User-resizable panel preferences (persisted in localStorage)
+  const [matchConsoleWidth, setMatchConsoleWidth] = useState<number>(() => {
+    if (typeof window === 'undefined') return 290;
+    try {
+      const n = Number(window.localStorage.getItem('kt_operator_match_console_width_v1'));
+      return Number.isFinite(n) && n >= 220 && n <= 560 ? n : 290;
+    } catch { return 290; }
+  });
+  const [keyLogWidth, setKeyLogWidth] = useState<number | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = window.localStorage.getItem('kt_operator_key_log_width_v1');
+      if (!raw) return null;
+      const n = Number(raw);
+      return Number.isFinite(n) && n >= 220 && n <= 760 ? n : null;
+    } catch { return null; }
+  });
+  const [bottomPanelHeight, setBottomPanelHeight] = useState<number>(() => {
+    if (typeof window === 'undefined') return 108;
+    try {
+      const n = Number(window.localStorage.getItem('kt_operator_bottom_height_v1'));
+      return Number.isFinite(n) && n >= 88 && n <= 260 ? n : 108;
+    } catch { return 108; }
+  });
+
+  const startPanelResize = useCallback(
+    (kind: 'matchConsole' | 'keyLog' | 'bottomHeight', e: React.MouseEvent) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const startMatchW = matchConsoleWidth;
+      const startKeyLogW = keyLogWidth ?? Math.max(280, Math.round((window.innerWidth - startMatchW) * 0.45));
+      const startBottomH = bottomPanelHeight;
+
+      const onMove = (ev: MouseEvent) => {
+        if (kind === 'matchConsole') {
+          const next = Math.min(560, Math.max(220, startMatchW + (ev.clientX - startX)));
+          setMatchConsoleWidth(next);
+          try { window.localStorage.setItem('kt_operator_match_console_width_v1', String(next)); } catch {}
+        } else if (kind === 'keyLog') {
+          const next = Math.min(760, Math.max(220, startKeyLogW - (ev.clientX - startX)));
+          setKeyLogWidth(next);
+          try { window.localStorage.setItem('kt_operator_key_log_width_v1', String(next)); } catch {}
+        } else {
+          const next = Math.min(260, Math.max(88, startBottomH - (ev.clientY - startY)));
+          setBottomPanelHeight(next);
+          try { window.localStorage.setItem('kt_operator_bottom_height_v1', String(next)); } catch {}
+        }
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    },
+    [matchConsoleWidth, keyLogWidth, bottomPanelHeight]
+  );
+
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
@@ -2154,10 +2213,22 @@ export default function OperatorConsolePage() {
       )}
 
       {/* MAIN CONTENT AREA BELOW SCOREBOARD */}
-      <div className="flex-1 min-h-0 grid grid-cols-[290px_1fr] overflow-hidden">
+      <div
+        className="flex-1 min-h-0 grid overflow-hidden"
+        style={{ gridTemplateColumns: `${matchConsoleWidth}px 1fr` }}
+      >
 
         {/* LEFT COLUMN — MATCH CONSOLE (Spans top to bottom of remaining screen) */}
-        <aside className="flex flex-col operator-panel border-r overflow-hidden h-full">
+        <aside className="flex flex-col operator-panel border-r overflow-hidden h-full relative">
+          <div
+            onMouseDown={(e) => startPanelResize('matchConsole', e)}
+            onDoubleClick={() => {
+              setMatchConsoleWidth(290);
+              try { window.localStorage.removeItem('kt_operator_match_console_width_v1'); } catch {}
+            }}
+            title="Drag to resize Match Console width (double-click to reset)"
+            className="absolute top-0 right-0 w-1.5 h-full cursor-col-resize z-30 hover:bg-sky-400/50 transition-colors"
+          />
           <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10 shrink-0">
             <span className="text-[9px] font-black uppercase tracking-widest text-white/50">MATCH CONSOLE</span>
             <div className="flex gap-1">
@@ -2527,16 +2598,20 @@ export default function OperatorConsolePage() {
 
             {/* FUNCTION DOCK */}
             <main
-              className={`flex flex-col bg-[#09090d] overflow-hidden shrink-0 border-r border-white/10 transition-all duration-200 ${
-                visibleDockButtons.length === 0
-                  ? 'w-[220px]'
-                  : visibleDockButtons.length <= 4
-                    ? 'w-auto min-w-[240px] max-w-[36%]'
-                    : visibleDockButtons.length <= 8
-                      ? 'w-auto min-w-[300px] max-w-[44%]'
-                      : visibleDockButtons.length <= 12
-                        ? 'w-[48%] max-w-[500px]'
-                        : 'w-[54%] max-w-[580px]'
+              className={`flex flex-col bg-[#09090d] overflow-hidden border-r border-white/10 transition-all duration-200 ${
+                keyLogWidth !== null
+                  ? 'flex-1 min-w-[200px]'
+                  : `shrink-0 ${
+                      visibleDockButtons.length === 0
+                        ? 'w-[220px]'
+                        : visibleDockButtons.length <= 4
+                          ? 'w-auto min-w-[240px] max-w-[36%]'
+                          : visibleDockButtons.length <= 8
+                            ? 'w-auto min-w-[300px] max-w-[44%]'
+                            : visibleDockButtons.length <= 12
+                              ? 'w-[48%] max-w-[500px]'
+                              : 'w-[54%] max-w-[580px]'
+                    }`
               }`}
             >
               <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10 shrink-0">
@@ -2689,8 +2764,22 @@ export default function OperatorConsolePage() {
               </div>
             </main>
 
+            {/* RESIZE HANDLE: FUNCTION DOCK <-> KEY LOG TERMINAL */}
+            <div
+              onMouseDown={(e) => startPanelResize('keyLog', e)}
+              onDoubleClick={() => {
+                setKeyLogWidth(null);
+                try { window.localStorage.removeItem('kt_operator_key_log_width_v1'); } catch {}
+              }}
+              title="Drag to resize Key Log Terminal width (double-click to auto-fit)"
+              className="w-1.5 shrink-0 cursor-col-resize bg-transparent hover:bg-sky-400/50 transition-colors"
+            />
+
             {/* KEY LOG TERMINAL */}
-            <aside className="flex flex-col flex-1 bg-[#0c0f14] overflow-hidden">
+            <aside
+              className={`flex flex-col bg-[#0c0f14] overflow-hidden ${keyLogWidth !== null ? 'shrink-0' : 'flex-1 min-w-[220px]'}`}
+              style={keyLogWidth !== null ? { width: `${keyLogWidth}px` } : undefined}
+            >
               <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10 shrink-0">
                 <span className="text-[9px] font-black uppercase tracking-widest text-white/50">KEY LOG TERMINAL</span>
                 <div className="flex gap-1">
@@ -2746,8 +2835,22 @@ export default function OperatorConsolePage() {
             </aside>
           </div>
 
+          {/* HORIZONTAL RESIZE HANDLE: TOP PANELS <-> BOTTOM PANELS */}
+          <div
+            onMouseDown={(e) => startPanelResize('bottomHeight', e)}
+            onDoubleClick={() => {
+              setBottomPanelHeight(108);
+              try { window.localStorage.removeItem('kt_operator_bottom_height_v1'); } catch {}
+            }}
+            title="Drag to resize Key Log & Function Dock height (double-click to reset)"
+            className="h-1.5 shrink-0 cursor-row-resize bg-transparent hover:bg-sky-400/50 transition-colors"
+          />
+
           {/* BOTTOM SECTION: PLAYER DETAILS | EXTRA TIMER | SYSTEM STATUS */}
-          <section className="h-[108px] shrink-0 operator-panel-secondary flex items-stretch overflow-hidden border-t">
+          <section
+            className="shrink-0 operator-panel-secondary flex items-stretch overflow-hidden border-t"
+            style={{ height: `${bottomPanelHeight}px` }}
+          >
 
             {/* PLAYER DETAILS (Full Database Fields for AKA & AO) */}
             <div className="flex-1 min-w-0 border-r border-white/10 px-3 py-2 flex gap-2.5 items-center overflow-hidden h-full">
