@@ -28,7 +28,6 @@ import {
   Palette, Camera, ChevronDown as ChevronDownIcon
 } from 'lucide-react';
 import { KumiteScoreboardControl, ScoreboardRef } from '@/components/KumiteControlWorkspace';
-import DisplayPlaylistModal from '@/components/DisplayPlaylistModal';
 import WirelessClickersStatusBar from '@/components/WirelessClickersStatusBar';
 import { KataControlPanelContent } from '@/components/KataControlWorkspace';
 import { SportdataBracket } from '@/components/SportdataBracket';
@@ -187,7 +186,6 @@ export default function OperatorConsolePage() {
   } = useTournament();
 
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
-  const [isTopPlaylistOpen, setIsTopPlaylistOpen] = useState(false);
   const [isOpFullscreen, setIsOpFullscreen] = useState(false);
   useEffect(() => {
     const onFs = () => setIsOpFullscreen(Boolean(document.fullscreenElement));
@@ -2186,15 +2184,6 @@ export default function OperatorConsolePage() {
           </button>
           <button
             type="button"
-            onClick={() => setIsTopPlaylistOpen(true)}
-            className="flex items-center gap-1 px-2 py-1 bg-white/5 hover:bg-white/10 border border-white/10 text-white/80 rounded text-[10px] font-bold transition cursor-pointer"
-            title="Display Playlists"
-          >
-            <List className="h-3 w-3 text-yellow-400" />
-            <span>Display Playlists</span>
-          </button>
-          <button
-            type="button"
             onClick={() => {
               if (document.fullscreenElement) {
                 document.exitFullscreen?.().catch(() => {});
@@ -4163,10 +4152,6 @@ export default function OperatorConsolePage() {
           </div>
         </div>
       )}
-      <DisplayPlaylistModal
-        isOpen={isTopPlaylistOpen}
-        onClose={() => setIsTopPlaylistOpen(false)}
-      />
     </div>
   );
 }
