@@ -2526,7 +2526,19 @@ export default function OperatorConsolePage() {
           <div className="flex-1 min-h-0 flex overflow-hidden border-b border-white/10">
 
             {/* FUNCTION DOCK */}
-            <main className="flex flex-col bg-[#09090d] overflow-hidden shrink-0 w-[58%] max-w-[620px] border-r border-white/10">
+            <main
+              className={`flex flex-col bg-[#09090d] overflow-hidden shrink-0 border-r border-white/10 transition-all duration-200 ${
+                visibleDockButtons.length === 0
+                  ? 'w-[220px]'
+                  : visibleDockButtons.length <= 4
+                    ? 'w-auto min-w-[240px] max-w-[36%]'
+                    : visibleDockButtons.length <= 8
+                      ? 'w-auto min-w-[300px] max-w-[44%]'
+                      : visibleDockButtons.length <= 12
+                        ? 'w-[48%] max-w-[500px]'
+                        : 'w-[54%] max-w-[580px]'
+              }`}
+            >
               <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10 shrink-0">
                 <div className="flex items-center gap-2">
                   <span className="text-[9px] font-black uppercase tracking-widest text-white/50">FUNCTION DOCK</span>
@@ -2590,7 +2602,15 @@ export default function OperatorConsolePage() {
                     )}
                   </div>
                 ) : (
-                <div className="grid grid-cols-8 gap-1.5">
+                <div
+                  className={`grid gap-1.5 ${
+                    visibleDockButtons.length <= 8
+                      ? 'grid-cols-4'
+                      : visibleDockButtons.length <= 12
+                        ? 'grid-cols-6'
+                        : 'grid-cols-8'
+                  }`}
+                >
                   {visibleDockButtons.map((btn) => {
                     const Icon = btn.icon;
                     const isDragging = draggedDockId === btn.id;
