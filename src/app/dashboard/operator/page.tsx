@@ -28,7 +28,9 @@ import {
   Palette, Camera, ChevronDown as ChevronDownIcon
 } from 'lucide-react';
 import { KumiteScoreboardControl, ScoreboardRef } from '@/components/KumiteControlWorkspace';
+import DisplayPlaylistModal from '@/components/DisplayPlaylistModal';
 import WirelessClickersStatusBar from '@/components/WirelessClickersStatusBar';
+import { WIRELESS_SYNC_CHANNEL, type WirelessSyncMessage } from '@/lib/controllers/liveSync';
 import { KataControlPanelContent } from '@/components/KataControlWorkspace';
 import { SportdataBracket } from '@/components/SportdataBracket';
 import KataListModal from '@/components/KataListModal';
@@ -167,6 +169,10 @@ const LiveSystemStatus = ({ effectiveTatami, userEmail, isOnline, dbStatus }: { 
           </>
         )}
       </div>
+      <DisplayPlaylistModal
+        isOpen={isTopPlaylistOpen}
+        onClose={() => setIsTopPlaylistOpen(false)}
+      />
     </div>
   );
 };
@@ -186,6 +192,13 @@ export default function OperatorConsolePage() {
   } = useTournament();
 
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
+  const [isTopPlaylistOpen, setIsTopPlaylistOpen] = useState(false);
+  const [isOpFullscreen, setIsOpFullscreen] = useState(false);
+  useEffect(() => {
+    const onFs = () => setIsOpFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
   const [localTatamiParam, setLocalTatamiParam] = useState<number | null>(null);
   const isDockAdmin = userRole === 'Admin' || userRole === 'Superadmin' || userRole === 'Co-Admin';
   const [hiddenDockIds, setHiddenDockIds] = useState<string[]>(() => {
@@ -2163,9 +2176,62 @@ export default function OperatorConsolePage() {
           <Link href="/scoring/wireless-clickers" onClick={() => addLog('SYSTEM', 'Top Bar: Opened Wireless Clickers')} className="flex items-center gap-1 px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-white/70 hover:text-yellow-400 border border-white/10 transition text-[10px] font-bold" title="Kumite Wireless Clickers (Default OFF)">
             <span>Wireless Clickers</span>
           </Link>
+          <WirelessClickersStatusBar compact boutId={activeBout?.id} />
+          <button
+            type="button"
+            onClick={() => {
+              const targetUrl = activeBout ? `${basePath}/display?boutId=${encodeURIComponent(activeBout.id)}` : `${basePath}/display`;
+              setExpandModal({ open: true, terminal: 'REFEREE SCREEN', targetUrl });
+              addLog('SYSTEM', 'Top Bar: Referee Screen modal opened');
+            }}
+            className="flex items-center gap-1 px-2 py-1 bg-yellow-500 hover:bg-yellow-400 text-black rounded text-[10px] font-black transition cursor-pointer"
+            title="Launch Referee Screen"
+          >
+            <Tv className="h-3 w-3" />
+            <span>Referee Screen</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              try {
+                const ch = new BroadcastChannel(WIRELESS_SYNC_CHANNEL);
+                ch.postMessage({ type: 'REFRESH_JUDGES' } satisfies WirelessSyncMessage);
+                ch.close();
+              } catch {}
+              addLog('SYSTEM', 'Top Bar: Refreshed & unlocked all 4 judge signals');
+            }}
+            className="flex items-center gap-1 px-2 py-1 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-300 rounded text-[10px] font-black uppercase tracking-wider transition cursor-pointer"
+            title="Refresh / unlock all 4 judge signals for the next click"
+          >
+            <RefreshCw className="h-3 w-3" />
+            <span>Refresh Judges</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsTopPlaylistOpen(true)}
+            className="flex items-center gap-1 px-2 py-1 bg-white/5 hover:bg-white/10 border border-white/10 text-white/80 rounded text-[10px] font-bold transition cursor-pointer"
+            title="Display Playlists"
+          >
+            <List className="h-3 w-3 text-yellow-400" />
+            <span>Display Playlists</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (document.fullscreenElement) {
+                document.exitFullscreen?.().catch(() => {});
+              } else {
+                document.documentElement.requestFullscreen?.().catch(() => {});
+              }
+            }}
+            className="flex items-center gap-1 px-2 py-1 rounded bg-white/5 hover:bg-white/10 border border-white/10 text-white/70 hover:text-white transition text-[10px] font-bold cursor-pointer"
+            title={isOpFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+          >
+            <Maximize2 className="h-3 w-3" />
+            <span>{isOpFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}</span>
+          </button>
           <button onClick={() => { loadData(); addLog('SYSTEM', 'Top Bar: Data refresh requested'); }} className="p-1.5 rounded text-white/30 hover:text-white/70 transition cursor-pointer" title="Refresh Data"><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /></button>
           <button onClick={() => { addLog('SYSTEM', 'Top Bar: Navigating to Settings'); router.push('/settings'); }} className="p-1.5 rounded text-white/30 hover:text-white/70 transition cursor-pointer" title="Settings"><Settings className="h-3.5 w-3.5" /></button>
-          <button onClick={() => { document.documentElement.requestFullscreen?.().catch(() => {}); addLog('SYSTEM', 'Top Bar: Fullscreen requested'); }} className="p-1.5 rounded text-white/30 hover:text-white/70 transition cursor-pointer" title="Fullscreen"><Maximize2 className="h-3.5 w-3.5" /></button>
           <Link href="/" onClick={() => addLog('SYSTEM', 'Top Bar: Exit to Home clicked')} className="p-1.5 rounded text-white/30 hover:text-red-400 transition" title="Back to Home"><X className="h-3.5 w-3.5" /></Link>
         </div>
       </header>      {/* DYNAMIC LIVE SCOREBOARD CONTROL (NO HARDCODED MOCKUPS) */}
@@ -2182,7 +2248,7 @@ export default function OperatorConsolePage() {
             {boutIsKata ? (
               <KataControlPanelContent ref={scoreboardRef} boutId={activeBout.id} onClose={() => { setIsControlPanelOpen(false); setActiveBout(null); loadData(); }} onLogEvent={addLog} />
             ) : (
-              <KumiteScoreboardControl ref={scoreboardRef} boutId={activeBout.id} onClose={() => { setIsControlPanelOpen(false); setActiveBout(null); loadData(); }} onLogEvent={addLog} />
+              <KumiteScoreboardControl ref={scoreboardRef} boutId={activeBout.id} embeddedInOperator onClose={() => { setIsControlPanelOpen(false); setActiveBout(null); loadData(); }} onLogEvent={addLog} />
             )}
           </React.Suspense>
         </div>
@@ -2192,7 +2258,7 @@ export default function OperatorConsolePage() {
             {boutIsKata ? (
               <KataControlPanelContent ref={scoreboardRef} boutId={activeBout.id} onClose={() => { setActiveBout(null); loadData(); }} onLogEvent={addLog} />
             ) : (
-              <KumiteScoreboardControl ref={scoreboardRef} boutId={activeBout.id} onClose={() => { setActiveBout(null); loadData(); }} onLogEvent={addLog} />
+              <KumiteScoreboardControl ref={scoreboardRef} boutId={activeBout.id} embeddedInOperator onClose={() => { setActiveBout(null); loadData(); }} onLogEvent={addLog} />
             )}
           </React.Suspense>
         </div>
@@ -4119,6 +4185,10 @@ export default function OperatorConsolePage() {
           </div>
         </div>
       )}
+      <DisplayPlaylistModal
+        isOpen={isTopPlaylistOpen}
+        onClose={() => setIsTopPlaylistOpen(false)}
+      />
     </div>
   );
 }

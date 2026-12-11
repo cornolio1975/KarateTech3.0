@@ -34,7 +34,7 @@ export interface ScoreboardRef {
   rematch?: () => void;
 }
 
-export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?: string, onClose?: () => void, onLogEvent?: (category: 'SCORE'|'PENALTY'|'TIMER'|'SYSTEM', msg: string) => void }>(({ boutId: propBoutId, onClose, onLogEvent }, ref) => {
+export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?: string, embeddedInOperator?: boolean, onClose?: () => void, onLogEvent?: (category: 'SCORE'|'PENALTY'|'TIMER'|'SYSTEM', msg: string) => void }>(({ boutId: propBoutId, embeddedInOperator = false, onClose, onLogEvent }, ref) => {
   const router = useRouter();
   const searchParams = useSearchParams();
   const boutId = propBoutId || searchParams.get('boutId');
@@ -330,6 +330,11 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
               timestamp: msg.timestamp,
             });
           }
+        } else if (msg.type === 'REFRESH_JUDGES') {
+          const empty: Record<JudgeId, JudgeBoxSignal | null> = { J1: null, J2: null, J3: null, J4: null };
+          wirelessBoxesRef.current = empty;
+          setWirelessJudgeBoxes(empty);
+          setWirelessPopupOpen(false);
         }
       };
     } catch {
@@ -2073,43 +2078,47 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {/* Status Indicator */}
-          <button
-            onClick={handleSpectatorIndicatorClick}
-            className={`flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold transition border cursor-pointer ${
-              spectatorConnected 
-                ? 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border-emerald-500/20' 
-                : 'bg-red-500/10 hover:bg-red-500/20 text-red-400 border-red-500/20'
-            }`}
-            title={spectatorConnected ? "Focus existing spectator view" : "Launch spectator view"}
-          >
-            <span className={`w-1.5 h-1.5 rounded-full ${spectatorConnected ? 'bg-emerald-400 animate-pulse' : 'bg-red-500'}`} />
-            <span>{spectatorConnected ? 'Referee Screen Connected' : 'Referee Screen Closed'}</span>
-          </button>
+          {!embeddedInOperator && (
+            <>
+              {/* Status Indicator */}
+              <button
+                onClick={handleSpectatorIndicatorClick}
+                className={`flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold transition border cursor-pointer ${
+                  spectatorConnected 
+                    ? 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border-emerald-500/20' 
+                    : 'bg-red-500/10 hover:bg-red-500/20 text-red-400 border-red-500/20'
+                }`}
+                title={spectatorConnected ? "Focus existing spectator view" : "Launch spectator view"}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${spectatorConnected ? 'bg-emerald-400 animate-pulse' : 'bg-red-500'}`} />
+                <span>{spectatorConnected ? 'Referee Screen Connected' : 'Referee Screen Closed'}</span>
+              </button>
 
-          {/* Spectator View button */}
-          <button
-            onClick={handleSpectatorButtonClick}
-            className="flex items-center gap-1 px-2.5 py-1 bg-yellow-500 hover:bg-yellow-400 text-black rounded-lg text-[10px] font-bold transition cursor-pointer"
-          >
-            <Tv className="h-3 w-3" />
-            <span>Referee Screen</span>
-          </button>
+              {/* Spectator View button */}
+              <button
+                onClick={handleSpectatorButtonClick}
+                className="flex items-center gap-1 px-2.5 py-1 bg-yellow-500 hover:bg-yellow-400 text-black rounded-lg text-[10px] font-bold transition cursor-pointer"
+              >
+                <Tv className="h-3 w-3" />
+                <span>Referee Screen</span>
+              </button>
 
-          <WirelessClickersStatusBar compact boutId={bout?.id || boutId} />
+              <WirelessClickersStatusBar compact boutId={bout?.id || boutId} />
 
-          {armedWireless?.wirelessEnabled && armedWireless.boutId === (bout?.id || boutId) && (
-            <button
-              type="button"
-              onClick={resetWirelessBoxes}
-              className="flex items-center gap-1 px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-300 rounded-lg text-[10px] font-black uppercase tracking-wider transition cursor-pointer"
-              title="Refresh / unlock all 4 judge signals for the next click"
-            >
-              <RefreshCw className="h-3 w-3" />
-              <span>
-                Refresh Judges ({Object.values(wirelessJudgeBoxes).filter(Boolean).length}/4)
-              </span>
-            </button>
+              {armedWireless?.wirelessEnabled && armedWireless.boutId === (bout?.id || boutId) && (
+                <button
+                  type="button"
+                  onClick={resetWirelessBoxes}
+                  className="flex items-center gap-1 px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-300 rounded-lg text-[10px] font-black uppercase tracking-wider transition cursor-pointer"
+                  title="Refresh / unlock all 4 judge signals for the next click"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  <span>
+                    Refresh Judges ({Object.values(wirelessJudgeBoxes).filter(Boolean).length}/4)
+                  </span>
+                </button>
+              )}
+            </>
           )}
 
           {canReview && !isLockedByOther && (
@@ -2124,27 +2133,31 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
             />
           )}
 
-          {/* Display Playlists button */}
-          <button
-            onClick={() => setIsPlaylistModalOpen(true)}
-            className="flex items-center gap-1 px-2.5 py-1 bg-secondary hover:bg-secondary/80 border border-white/10 text-white rounded-lg text-[10px] font-bold transition cursor-pointer"
-          >
-            <List className="h-3 w-3 text-yellow-400" />
-            <span>Display Playlists</span>
-          </button>
+          {!embeddedInOperator && (
+            <>
+              {/* Display Playlists button */}
+              <button
+                onClick={() => setIsPlaylistModalOpen(true)}
+                className="flex items-center gap-1 px-2.5 py-1 bg-secondary hover:bg-secondary/80 border border-white/10 text-white rounded-lg text-[10px] font-bold transition cursor-pointer"
+              >
+                <List className="h-3 w-3 text-yellow-400" />
+                <span>Display Playlists</span>
+              </button>
 
-          {/* Fullscreen Button */}
-          <button
-            onClick={toggleFullscreen}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer border ${
-              isFullscreen
-                ? 'bg-white/10 text-white border-white/20 hover:bg-white/20'
-                : 'bg-white/5 text-white/80 border-white/10 hover:bg-white/10'
-            }`}
-          >
-            {isFullscreen ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
-            <span className="hidden sm:inline">{isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}</span>
-          </button>
+              {/* Fullscreen Button */}
+              <button
+                onClick={toggleFullscreen}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer border ${
+                  isFullscreen
+                    ? 'bg-white/10 text-white border-white/20 hover:bg-white/20'
+                    : 'bg-white/5 text-white/80 border-white/10 hover:bg-white/10'
+                }`}
+              >
+                {isFullscreen ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+                <span className="hidden sm:inline">{isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}</span>
+              </button>
+            </>
+          )}
 
           <button
             onClick={() => setSoundEnabled(!soundEnabled)}
