@@ -206,7 +206,7 @@ export default function OperatorConsolePage() {
     if (typeof window === 'undefined') return 290;
     try {
       const n = Number(window.localStorage.getItem('kt_operator_match_console_width_v1'));
-      return Number.isFinite(n) && n >= 220 && n <= 560 ? n : 290;
+      return Number.isFinite(n) && n >= 220 && n <= 900 ? n : 290;
     } catch { return 290; }
   });
   const [keyLogWidth, setKeyLogWidth] = useState<number | null>(() => {
@@ -237,7 +237,7 @@ export default function OperatorConsolePage() {
 
       const onMove = (ev: MouseEvent) => {
         if (kind === 'matchConsole') {
-          const next = Math.min(560, Math.max(220, startMatchW + (ev.clientX - startX)));
+          const next = Math.min(900, Math.max(220, startMatchW + (ev.clientX - startX)));
           setMatchConsoleWidth(next);
           try { window.localStorage.setItem('kt_operator_match_console_width_v1', String(next)); } catch {}
         } else if (kind === 'keyLog') {
@@ -2359,11 +2359,11 @@ export default function OperatorConsolePage() {
                       {/* Zoom controls */}
                       <div className="flex items-center gap-0.5">
                         <span className="text-[7px] text-white/30 font-black mr-1 uppercase">ZOOM:</span>
-                        <button onClick={() => { setChartZoom(z => Math.max(0.3, +(z - 0.1).toFixed(2))); addLog('SYSTEM', 'Bracket Chart: Zoom Out'); }} title="Zoom Out" className="p-1 rounded bg-white/5 hover:bg-white/15 border border-white/10 text-white/70 hover:text-white transition cursor-pointer">
+                        <button onClick={() => { setChartZoom(z => Math.max(0.1, +(z - 0.05).toFixed(2))); addLog('SYSTEM', 'Bracket Chart: Zoom Out'); }} title="Zoom Out (min 10%)" className="p-1 rounded bg-white/5 hover:bg-white/15 border border-white/10 text-white/70 hover:text-white transition cursor-pointer">
                           <ZoomOut className="h-3 w-3" />
                         </button>
                         <span className="font-mono text-[7.5px] text-yellow-400 font-bold px-1">{Math.round(chartZoom * 100)}%</span>
-                        <button onClick={() => { setChartZoom(z => Math.min(1.2, +(z + 0.1).toFixed(2))); addLog('SYSTEM', 'Bracket Chart: Zoom In'); }} title="Zoom In" className="p-1 rounded bg-white/5 hover:bg-white/15 border border-white/10 text-white/70 hover:text-white transition cursor-pointer">
+                        <button onClick={() => { setChartZoom(z => Math.min(1.2, +(z + 0.05).toFixed(2))); addLog('SYSTEM', 'Bracket Chart: Zoom In'); }} title="Zoom In" className="p-1 rounded bg-white/5 hover:bg-white/15 border border-white/10 text-white/70 hover:text-white transition cursor-pointer">
                           <ZoomIn className="h-3 w-3" />
                         </button>
                         <button onClick={() => { setChartZoom(0.6); addLog('SYSTEM', 'Bracket Chart: Scale reset to 60% FIT'); }} title="Reset Scale (60%)" className="px-1 py-0.5 rounded bg-white/5 hover:bg-white/15 text-[7px] font-bold text-white/40 hover:text-white transition cursor-pointer">
