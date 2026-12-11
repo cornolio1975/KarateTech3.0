@@ -30,7 +30,6 @@ import {
 import { KumiteScoreboardControl, ScoreboardRef } from '@/components/KumiteControlWorkspace';
 import DisplayPlaylistModal from '@/components/DisplayPlaylistModal';
 import WirelessClickersStatusBar from '@/components/WirelessClickersStatusBar';
-import { WIRELESS_SYNC_CHANNEL, type WirelessSyncMessage } from '@/lib/controllers/liveSync';
 import { KataControlPanelContent } from '@/components/KataControlWorkspace';
 import { SportdataBracket } from '@/components/SportdataBracket';
 import KataListModal from '@/components/KataListModal';
@@ -2172,7 +2171,6 @@ export default function OperatorConsolePage() {
           <Link href="/scoring/wireless-clickers" onClick={() => addLog('SYSTEM', 'Top Bar: Opened Wireless Clickers')} className="flex items-center gap-1 px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-white/70 hover:text-yellow-400 border border-white/10 transition text-[10px] font-bold" title="Kumite Wireless Clickers (Default OFF)">
             <span>Wireless Clickers</span>
           </Link>
-          <WirelessClickersStatusBar compact boutId={activeBout?.id} />
           <button
             type="button"
             onClick={() => {
@@ -2185,22 +2183,6 @@ export default function OperatorConsolePage() {
           >
             <Tv className="h-3 w-3" />
             <span>Referee Screen</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              try {
-                const ch = new BroadcastChannel(WIRELESS_SYNC_CHANNEL);
-                ch.postMessage({ type: 'REFRESH_JUDGES' } satisfies WirelessSyncMessage);
-                ch.close();
-              } catch {}
-              addLog('SYSTEM', 'Top Bar: Refreshed & unlocked all 4 judge signals');
-            }}
-            className="flex items-center gap-1 px-2 py-1 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-300 rounded text-[10px] font-black uppercase tracking-wider transition cursor-pointer"
-            title="Refresh / unlock all 4 judge signals for the next click"
-          >
-            <RefreshCw className="h-3 w-3" />
-            <span>Refresh Judges</span>
           </button>
           <button
             type="button"
