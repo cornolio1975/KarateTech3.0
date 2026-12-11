@@ -3013,8 +3013,11 @@ export default function OperatorConsolePage() {
               </div>
             </div>
 
-            {/* SYSTEM STATUS (Dynamic, clean layout) */}
-            <div className="flex flex-col justify-center gap-1.5 px-2 border-r border-white/10">
+            {/* WIRELESS JUDGES & AI CAMERA PANEL */}
+            <div className="flex flex-col justify-center gap-1.5 px-2.5 py-1.5 border-r border-white/10 bg-white/[0.02]">
+              <div className="text-[9px] font-black uppercase tracking-wider text-slate-400">
+                Wireless Judges &amp; AI Camera
+              </div>
               <WirelessClickersStatusBar compact boutId={activeBout?.id} />
               <AiCameraStatusBar />
             </div>
