@@ -187,6 +187,19 @@ export default function OperatorConsolePage() {
 
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
   const [localTatamiParam, setLocalTatamiParam] = useState<number | null>(null);
+  const isDockAdmin = userRole === 'Admin' || userRole === 'Superadmin' || userRole === 'Co-Admin';
+  const [hiddenDockIds, setHiddenDockIds] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem('kt_operator_hidden_dock_ids_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [isDockSelectorOpen, setIsDockSelectorOpen] = useState(false);
+  const [dockSelectorSearch, setDockSelectorSearch] = useState('');
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -1858,6 +1871,32 @@ export default function OperatorConsolePage() {
     return result;
   }, [initialDockButtons, dockOrder]);
 
+  const saveHiddenDockIds = useCallback((next: string[]) => {
+    setHiddenDockIds(next);
+    try {
+      window.localStorage.setItem('kt_operator_hidden_dock_ids_v1', JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, []);
+
+  const toggleDockFunction = useCallback((id: string) => {
+    setHiddenDockIds(prev => {
+      const next = prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id];
+      try {
+        window.localStorage.setItem('kt_operator_hidden_dock_ids_v1', JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
+
+  const visibleDockButtons = useMemo(
+    () => orderedDockButtons.filter(btn => !hiddenDockIds.includes(btn.id)),
+    [orderedDockButtons, hiddenDockIds]
+  );
+
   if (!mounted) return null;
 
   return (
@@ -2496,10 +2535,24 @@ export default function OperatorConsolePage() {
                   <span className="text-[7px] text-white/20 font-bold hidden sm:inline">(DRAG & DROP TO REORDER)</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  {dockOrder.length > 0 && (
+                  {isDockAdmin && (
                     <button
-                      onClick={resetDockOrder}
-                      title="Reset Button Order"
+                      type="button"
+                      onClick={() => setIsDockSelectorOpen(true)}
+                      title="Admin: Add or Remove Function Dock Buttons"
+                      className="px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-wider text-sky-300 hover:text-white bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/30 transition flex items-center gap-1 cursor-pointer"
+                    >
+                      <SlidersHorizontal className="h-2.5 w-2.5" />
+                      <span>Functions ({visibleDockButtons.length}/{orderedDockButtons.length})</span>
+                    </button>
+                  )}
+                  {(dockOrder.length > 0 || hiddenDockIds.length > 0) && (
+                    <button
+                      onClick={() => {
+                        resetDockOrder();
+                        saveHiddenDockIds([]);
+                      }}
+                      title="Reset Button Order & Show All"
                       className="px-1.5 py-0.5 rounded text-[7px] font-bold text-yellow-400/80 hover:text-yellow-300 bg-yellow-500/10 hover:bg-yellow-500/20 border border-yellow-500/30 transition flex items-center gap-1 cursor-pointer"
                     >
                       <RotateCcw className="h-2 w-2" /> RESET
@@ -2512,13 +2565,35 @@ export default function OperatorConsolePage() {
                   >
                     <Maximize2 className="h-3 w-3" />
                   </button>
-                  <button className="p-1 rounded text-white/20 hover:text-white/60 transition cursor-pointer"><SlidersHorizontal className="h-3 w-3" /></button>
-                  <button className="p-1 rounded text-white/20 hover:text-white/60 transition cursor-pointer"><X className="h-3 w-3" /></button>
+                  {isDockAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setIsDockSelectorOpen(true)}
+                      title="Select Function Dock Buttons"
+                      className="p-1 rounded text-white/30 hover:text-white/80 transition cursor-pointer"
+                    >
+                      <SlidersHorizontal className="h-3 w-3" />
+                    </button>
+                  )}
                 </div>
               </div>
               <div className="flex-1 overflow-y-auto p-2">
+                {visibleDockButtons.length === 0 ? (
+                  <div className="h-full flex flex-col items-center justify-center text-center p-4 gap-2 text-white/50">
+                    <span className="text-xs font-bold">No functions selected on Function Dock.</span>
+                    {isDockAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setIsDockSelectorOpen(true)}
+                        className="px-3 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-300 text-xs font-black uppercase tracking-wider cursor-pointer"
+                      >
+                        Select Functions
+                      </button>
+                    )}
+                  </div>
+                ) : (
                 <div className="grid grid-cols-8 gap-1.5">
-                  {orderedDockButtons.map((btn) => {
+                  {visibleDockButtons.map((btn) => {
                     const Icon = btn.icon;
                     const isDragging = draggedDockId === btn.id;
                     const isDragOver = dragOverDockId === btn.id;
@@ -2569,6 +2644,7 @@ export default function OperatorConsolePage() {
                     );
                   })}
                 </div>
+                )}
                 <div className="mt-2.5 pt-2 border-t border-white/5 flex flex-wrap items-center gap-1.5">
                   <span className="text-[7.5px] text-white/30 font-black uppercase tracking-wider mr-1">SHORTCUTS:</span>
                   {[
@@ -3806,6 +3882,117 @@ export default function OperatorConsolePage() {
                 className="px-6 py-2 bg-white/5 hover:bg-white/10 border border-white/10 text-white rounded-xl text-xs font-bold uppercase tracking-widest transition cursor-pointer"
               >
                 Close Directory
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ADMIN FUNCTION DOCK SELECTION MENU */}
+      {isDockSelectorOpen && isDockAdmin && (
+        <div className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#0d111a] border border-sky-500/30 rounded-2xl w-full max-w-3xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 bg-[#131926]">
+              <div>
+                <h3 className="text-base font-black uppercase tracking-wider text-white">
+                  Function Dock — Admin Selection Menu
+                </h3>
+                <p className="text-xs text-white/60">
+                  Add or remove functions displayed on the Operator Function Dock ({visibleDockButtons.length} of {orderedDockButtons.length} shown).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDockSelectorOpen(false)}
+                className="p-2 rounded-lg text-white/60 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-4 border-b border-white/10 flex flex-wrap items-center justify-between gap-2 bg-black/20">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="h-4 w-4 text-white/40 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={dockSelectorSearch}
+                  onChange={e => setDockSelectorSearch(e.target.value)}
+                  placeholder="Search functions..."
+                  className="w-full pl-9 pr-3 py-2 rounded-lg bg-black/40 border border-white/15 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-sky-400"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => saveHiddenDockIds([])}
+                  className="px-3 py-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-300 text-xs font-black uppercase tracking-wider cursor-pointer"
+                >
+                  Select All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => saveHiddenDockIds(orderedDockButtons.map(b => b.id))}
+                  className="px-3 py-2 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-400/30 text-red-300 text-xs font-black uppercase tracking-wider cursor-pointer"
+                >
+                  Remove All
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {orderedDockButtons
+                .filter(b =>
+                  !dockSelectorSearch.trim() ||
+                  b.label.toLowerCase().includes(dockSelectorSearch.trim().toLowerCase())
+                )
+                .map(btn => {
+                  const Icon = btn.icon;
+                  const isVisible = !hiddenDockIds.includes(btn.id);
+                  return (
+                    <div
+                      key={btn.id}
+                      className={`flex items-center justify-between gap-3 p-3 rounded-xl border transition ${
+                        isVisible
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-white'
+                          : 'bg-white/[0.03] border-white/10 text-white/50'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="p-2 rounded-lg bg-black/40 border border-white/10 shrink-0">
+                          <Icon className="h-4 w-4 text-sky-300" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-black uppercase tracking-wider truncate">
+                            {btn.label}
+                          </div>
+                          <div className="text-[10px] font-bold uppercase tracking-wider opacity-70">
+                            {isVisible ? 'Displayed on Dock' : 'Hidden'}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleDockFunction(btn.id)}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider cursor-pointer shrink-0 transition ${
+                          isVisible
+                            ? 'bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-red-200'
+                            : 'bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200'
+                        }`}
+                      >
+                        {isVisible ? 'Remove' : '+ Add'}
+                      </button>
+                    </div>
+                  );
+                })}
+            </div>
+
+            <div className="p-4 border-t border-white/10 bg-[#11141b] flex justify-end">
+              <button
+                type="button"
+                onClick={() => setIsDockSelectorOpen(false)}
+                className="px-6 py-2 bg-sky-500 hover:bg-sky-400 text-black rounded-xl text-xs font-black uppercase tracking-wider cursor-pointer"
+              >
+                Done
               </button>
             </div>
           </div>
