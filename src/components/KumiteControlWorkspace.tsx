@@ -346,8 +346,38 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
     }
 
     let rafId = 0;
+    let lastAutoRecoverAt = 0;
     const tick = () => {
       manager.poll(performance.now());
+      const st = manager.status();
+      if (
+        st.mode === 'manual' &&
+        (st.disarmReason === 'DISCONNECTED' || st.disarmReason === 'POLL_INTERRUPTED') &&
+        performance.now() - lastAutoRecoverAt > 500
+      ) {
+        lastAutoRecoverAt = performance.now();
+        const liveList = [...adapter.enumerate()];
+        if (liveList.length >= 4) {
+          try {
+            manager.clearAssignments();
+            judges.forEach((j, idx) => {
+              const preferred = armedWireless.judgeDevices?.[j];
+              const dev = preferred && liveList.includes(preferred) ? preferred : liveList[idx];
+              const prof = armedWireless.profiles?.find(p => p.id === armedWireless.judgeProfileIds?.[j]);
+              if (dev && prof) {
+                manager.assign(j, adapter, dev, prof);
+              }
+            });
+            manager.arm(armedWireless.scoringMode as 'wireless' | 'hybrid', {
+              tournamentId: activeTournamentId,
+              tatamiId: armedWireless.tatamiId,
+              boutId: currentBoutId,
+            });
+          } catch {
+            // Controllers still waking or buttons held; retry on next 500ms check
+          }
+        }
+      }
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);

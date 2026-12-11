@@ -8,6 +8,8 @@ export class BrowserGamepadAdapter implements ExtendedHardwareAdapter {
   private invalidate = (event: GamepadEvent) => {
     if (event.type === 'gamepaddisconnected') {
       this.devices.delete(event.gamepad.index);
+    } else if (event.type === 'gamepadconnected') {
+      this.scan();
     }
   };
   constructor() {

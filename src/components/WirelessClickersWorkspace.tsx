@@ -150,6 +150,9 @@ export default function WirelessClickersWorkspace() {
   const calDecoderRef = useRef<GestureDecoder | null>(null);
   const autoAssignUntilRef = useRef<number>(0);
   const [autoAssignListening, setAutoAssignListening] = useState(false);
+  const autoRecoverModeRef = useRef<Exclude<ScoringMode, 'manual'> | null>(null);
+  const recoveringRef = useRef<boolean>(false);
+  const lastRecoverAttemptRef = useRef<number>(0);
 
   // Profiles import/export & editing
   const [importJson, setImportJson] = useState('');
@@ -541,6 +544,30 @@ export default function WirelessClickersWorkspace() {
           JUDGES.every(j => prev[j] === nextNeutral[j]) ? prev : nextNeutral
         );
 
+        // Auto-reconnect & re-arm ASAP after a Bluetooth drop once all 4 controllers are connected & neutral
+        if (
+          !wirelessEnabled &&
+          autoRecoverModeRef.current &&
+          !recoveringRef.current &&
+          activeBout &&
+          activeBout.status !== 'Completed' &&
+          Date.now() - lastRecoverAttemptRef.current > 1500
+        ) {
+          const allReady = JUDGES.every(j => {
+            const dev = judgeDevices[j];
+            const prof = profiles.find(p => p.id === judgeProfileIds[j]);
+            return Boolean(dev && list.includes(dev) && prof?.calibrationVerified && nextNeutral[j]);
+          });
+          if (allReady) {
+            const target = autoRecoverModeRef.current;
+            recoveringRef.current = true;
+            lastRecoverAttemptRef.current = Date.now();
+            void handleArmModeRef.current(target, true).finally(() => {
+              recoveringRef.current = false;
+            });
+          }
+        }
+
         // Press-to-identify scan
         for (const dev of list) {
           const pressed = detectPressedButtonIndex(adapter, dev, 0.7);
@@ -664,9 +691,12 @@ export default function WirelessClickersWorkspace() {
           manager.poll(performance.now());
           const st = manager.status();
           if (st.mode === 'manual') {
+            if (st.disarmReason === 'DISCONNECTED' || st.disarmReason === 'POLL_INTERRUPTED') {
+              autoRecoverModeRef.current = scoringMode;
+            }
             // Auto-disarmed due to disconnect or polling interruption
             void emergencyDisarm(
-              `Wireless scoring suspended (${st.disarmReason}). Verify controllers and re-arm explicitly.`
+              `Bluetooth drop (${st.disarmReason}) — auto-reconnecting ASAP once all 4 controllers are neutral...`
             );
           }
         }
@@ -694,7 +724,7 @@ export default function WirelessClickersWorkspace() {
     triggerSignalPopup,
   ]);
 
-  const handleArmMode = async (targetMode: Exclude<ScoringMode, 'manual'>) => {
+  const handleArmMode = async (targetMode: Exclude<ScoringMode, 'manual'>, skipConfirm = false) => {
     setModeFeedback(null);
     if (!isAuthorizedRole) {
       const msg = 'Only authorized administrators and assigned tatami operators may arm wireless scoring.';
@@ -714,7 +744,7 @@ export default function WirelessClickersWorkspace() {
       setModeFeedback(msg);
       return;
     }
-    if (wirelessEnabled && !window.confirm(`Switch active bout scoring mode to ${targetMode.toUpperCase()}? Pending gestures will be discarded.`)) {
+    if (!skipConfirm && wirelessEnabled && !window.confirm(`Switch active bout scoring mode to ${targetMode.toUpperCase()}? Pending gestures will be discarded.`)) {
       return;
     }
 
@@ -770,6 +800,7 @@ export default function WirelessClickersWorkspace() {
       setSessionTokenId(json.config.session_token_id);
       setWirelessEnabled(true);
       setScoringMode(targetMode);
+      autoRecoverModeRef.current = targetMode;
       setGatewayStatus('ARMED');
       setStatusBanner(`ARMED (${targetMode.toUpperCase()} MODE) — 4 controllers verified on Tatami ${effectiveTatami}.`);
       publishArmedWirelessState({
@@ -796,6 +827,9 @@ export default function WirelessClickersWorkspace() {
       setModeFeedback(msg);
     }
   };
+
+  const handleArmModeRef = useRef(handleArmMode);
+  handleArmModeRef.current = handleArmMode;
 
   const saveCalibratedProfile = async () => {
     if (
@@ -1009,7 +1043,10 @@ export default function WirelessClickersWorkspace() {
               </h2>
               <div className="space-y-2">
                 <button
-                  onClick={() => void emergencyDisarm('Switched to Manual mode. Wireless signals disabled.')}
+                  onClick={() => {
+                    autoRecoverModeRef.current = null;
+                    void emergencyDisarm('Switched to Manual mode. Wireless signals disabled.');
+                  }}
                   className={`w-full text-left p-3 rounded-xl border transition cursor-pointer ${
                     !wirelessEnabled ? 'bg-slate-800/80 border-white/30 text-white' : 'bg-white/5 border-white/10 text-white/60 hover:bg-white/10'
                   }`}
