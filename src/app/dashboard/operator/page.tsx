@@ -28,6 +28,7 @@ import {
   Palette, Camera, ChevronDown as ChevronDownIcon
 } from 'lucide-react';
 import { KumiteScoreboardControl, ScoreboardRef } from '@/components/KumiteControlWorkspace';
+import WirelessClickersStatusBar from '@/components/WirelessClickersStatusBar';
 import { KataControlPanelContent } from '@/components/KataControlWorkspace';
 import { SportdataBracket } from '@/components/SportdataBracket';
 import KataListModal from '@/components/KataListModal';
@@ -2782,6 +2783,9 @@ export default function OperatorConsolePage() {
             </div>
 
             {/* SYSTEM STATUS (Dynamic, clean layout) */}
+            <div className="flex flex-col justify-center gap-1 px-2 border-r border-white/10">
+              <WirelessClickersStatusBar compact boutId={activeBout?.id} />
+            </div>
             <LiveSystemStatus effectiveTatami={effectiveTatami} userEmail={userEmail || 'unknown'} isOnline={isOnline} dbStatus={dbStatus} />
           </section>
         </div>

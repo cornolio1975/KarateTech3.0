@@ -12,6 +12,7 @@ import {
 import { useTournament } from '@/context/TournamentContext';
 import DisplayPlaylistModal from '@/components/DisplayPlaylistModal';
 import KumiteVideoReview from '@/components/KumiteVideoReview';
+import WirelessClickersStatusBar from '@/components/WirelessClickersStatusBar';
 import WirelessJudgePopupModal, { type JudgeBoxSignal, type WirelessAgreementSummary } from '@/components/WirelessJudgePopupModal';
 import { BrowserGamepadAdapter } from '@/lib/controllers/browserAdapter';
 import type { JudgeId, Value } from '@/lib/controllers/gesture';
@@ -374,23 +375,31 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
     });
 
     const judges: JudgeId[] = ['J1', 'J2', 'J3', 'J4'];
-    try {
-      for (const j of judges) {
-        const dev = armedWireless.judgeDevices?.[j];
-        const prof = armedWireless.profiles?.find(p => p.id === armedWireless.judgeProfileIds?.[j]);
-        if (dev && prof) {
-          manager.assign(j, adapter, dev, prof);
-        }
+    const tryBindAndArm = () => {
+      const liveList = [...adapter.enumerate()];
+      if (liveList.length < 4) return false;
+      try {
+        manager.clearAssignments();
+        judges.forEach((j, idx) => {
+          const preferred = armedWireless.judgeDevices?.[j];
+          const dev = preferred && liveList.includes(preferred) ? preferred : liveList[idx];
+          const prof = armedWireless.profiles?.find(p => p.id === armedWireless.judgeProfileIds?.[j]);
+          if (dev && prof) {
+            manager.assign(j, adapter, dev, prof);
+          }
+        });
+        manager.arm(armedWireless.scoringMode as 'wireless' | 'hybrid', {
+          tournamentId: activeTournamentId,
+          tatamiId: armedWireless.tatamiId,
+          boutId: currentBoutId,
+        });
+        return true;
+      } catch {
+        return false;
       }
-      manager.arm(armedWireless.scoringMode, {
-        tournamentId: activeTournamentId,
-        tatamiId: armedWireless.tatamiId,
-        boutId: currentBoutId,
-      });
-    } catch {
-      adapter.dispose();
-      return;
-    }
+    };
+
+    tryBindAndArm();
 
     let rafId = 0;
     let lastAutoRecoverAt = 0;
@@ -399,31 +408,11 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
       const st = manager.status();
       if (
         st.mode === 'manual' &&
-        (st.disarmReason === 'DISCONNECTED' || st.disarmReason === 'POLL_INTERRUPTED') &&
-        performance.now() - lastAutoRecoverAt > 500
+        (st.disarmReason === 'NONE' || st.disarmReason === 'DISCONNECTED' || st.disarmReason === 'POLL_INTERRUPTED') &&
+        performance.now() - lastAutoRecoverAt > 400
       ) {
         lastAutoRecoverAt = performance.now();
-        const liveList = [...adapter.enumerate()];
-        if (liveList.length >= 4) {
-          try {
-            manager.clearAssignments();
-            judges.forEach((j, idx) => {
-              const preferred = armedWireless.judgeDevices?.[j];
-              const dev = preferred && liveList.includes(preferred) ? preferred : liveList[idx];
-              const prof = armedWireless.profiles?.find(p => p.id === armedWireless.judgeProfileIds?.[j]);
-              if (dev && prof) {
-                manager.assign(j, adapter, dev, prof);
-              }
-            });
-            manager.arm(armedWireless.scoringMode as 'wireless' | 'hybrid', {
-              tournamentId: activeTournamentId,
-              tatamiId: armedWireless.tatamiId,
-              boutId: currentBoutId,
-            });
-          } catch {
-            // Controllers still waking or buttons held; retry on next 500ms check
-          }
-        }
+        tryBindAndArm();
       }
       rafId = window.requestAnimationFrame(tick);
     };
@@ -2108,6 +2097,8 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
             <Tv className="h-3 w-3" />
             <span>Referee Screen</span>
           </button>
+
+          <WirelessClickersStatusBar compact boutId={bout?.id || boutId} />
 
           {armedWireless?.wirelessEnabled && armedWireless.boutId === (bout?.id || boutId) && (
             <button

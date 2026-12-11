@@ -15,6 +15,7 @@ import { ADAPTER_CATALOG } from '@/lib/controllers/adapters';
 import {
   publishArmedWirelessState,
   publishWirelessJudgeSignal,
+  readArmedWirelessState,
   WIRELESS_SYNC_CHANNEL,
   type WirelessSyncMessage,
 } from '@/lib/controllers/liveSync';
@@ -357,7 +358,15 @@ export default function WirelessClickersWorkspace() {
     const loaded = loadStoredProfiles();
     setProfiles(loaded);
     const defaultId = loaded[0]?.id || '';
-    setJudgeProfileIds({ J1: defaultId, J2: defaultId, J3: defaultId, J4: defaultId });
+    const savedArmed = readArmedWirelessState();
+    if (savedArmed?.judgeProfileIds) {
+      setJudgeProfileIds(savedArmed.judgeProfileIds);
+    } else {
+      setJudgeProfileIds({ J1: defaultId, J2: defaultId, J3: defaultId, J4: defaultId });
+    }
+    if (savedArmed?.judgeDevices) {
+      setJudgeDevices(savedArmed.judgeDevices);
+    }
     try {
       const savedAcc = window.localStorage.getItem(ACCEPTANCE_STORAGE_KEY);
       if (savedAcc) setAcceptanceSignOffs(JSON.parse(savedAcc));
