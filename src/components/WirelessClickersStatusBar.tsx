@@ -33,10 +33,10 @@ export default function WirelessClickersStatusBar({
     const adapter = new BrowserGamepadAdapter();
     const updatePads = () => {
       const live = adapter.enumerate();
-      setConnectedCount(live.length);
+      setConnectedCount(prev => (prev === live.length ? prev : live.length));
     };
     updatePads();
-    const iv = window.setInterval(updatePads, 500);
+    const iv = window.setInterval(updatePads, 1500);
     window.addEventListener('gamepadconnected', updatePads);
     window.addEventListener('gamepaddisconnected', updatePads);
 

@@ -885,23 +885,6 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
 
       const effectiveTatami = (takeoverTatami || tatamiId || (userEmail === 'tatami_2@spsportdatasolution.org' ? 2 : userEmail === 'tatami_1@spsportdatasolution.org' ? 1 : (bout?.tatami === 'Tatami 2' ? 2 : 1))) as 1 | 2;
       
-      try {
-        localStorage.setItem(`kt_active_bout_id_${effectiveTatami}`, bout.id);
-        localStorage.setItem(`ts_active_bout_id_${effectiveTatami}`, bout.id);
-        localStorage.setItem('kt_active_bout_id', bout.id);
-        localStorage.setItem('ts_active_bout_id', bout.id);
-      } catch (e) {}
-
-      updateTatamiTelemetry({
-        tatamiId: effectiveTatami,
-        currentCategoryId: bout.category_id,
-        currentMatchId: bout.id,
-        currentMatchCode: `R${bout.round_no}B${bout.bout_no}`,
-        currentBoutNo: bout.bout_no,
-        currentScreenState: 'Kumite Scoreboard (Live)',
-        status: 'online'
-      });
-
       const saveDraft = async () => {
         try {
           await db.bouts.updateBoutState(boutId!, {
@@ -935,8 +918,29 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
     c1Aka, c1Ao,
     pointsAka, pointsAo, eventsAka, eventsAo,
     timeLeft, timerActive, winnerSide, winMethod, mounted, bout, broadcastState, boutId,
-    takeoverTatami, tatamiId, userEmail, updateTatamiTelemetry
+    takeoverTatami, tatamiId, userEmail
   ]);
+
+  // Update tatami telemetry only when the active bout or tatami changes (never on every 100ms timer tick)
+  useEffect(() => {
+    if (!mounted || !bout || !boutId) return;
+    const effectiveTatami = (takeoverTatami || tatamiId || (userEmail === 'tatami_2@spsportdatasolution.org' ? 2 : userEmail === 'tatami_1@spsportdatasolution.org' ? 1 : (bout?.tatami === 'Tatami 2' ? 2 : 1))) as 1 | 2;
+    try {
+      localStorage.setItem(`kt_active_bout_id_${effectiveTatami}`, bout.id);
+      localStorage.setItem(`ts_active_bout_id_${effectiveTatami}`, bout.id);
+      localStorage.setItem('kt_active_bout_id', bout.id);
+      localStorage.setItem('ts_active_bout_id', bout.id);
+    } catch (e) {}
+    updateTatamiTelemetry({
+      tatamiId: effectiveTatami,
+      currentCategoryId: bout.category_id,
+      currentMatchId: bout.id,
+      currentMatchCode: `R${bout.round_no}B${bout.bout_no}`,
+      currentBoutNo: bout.bout_no,
+      currentScreenState: 'Kumite Scoreboard (Live)',
+      status: 'online'
+    });
+  }, [mounted, bout, boutId, takeoverTatami, tatamiId, userEmail, updateTatamiTelemetry]);
 
   // Sound generator
   const triggerBuzzer = () => {
