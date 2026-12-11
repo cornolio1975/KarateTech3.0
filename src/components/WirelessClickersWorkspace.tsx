@@ -506,6 +506,30 @@ export default function WirelessClickersWorkspace() {
           }
         }
 
+        // In setup/manual mode, auto-heal any disconnected judge slot (e.g. J4 Bluetooth reconnect)
+        // when an unassigned live controller is available. Never auto-rearm while armed!
+        if (!wirelessEnabled && list.length > 0) {
+          const usedLive = new Set(
+            JUDGES.map(j => judgeDevices[j]).filter(dev => Boolean(dev && list.includes(dev)))
+          );
+          const freeLive = list.filter(dev => !usedLive.has(dev));
+          if (freeLive.length > 0) {
+            const staleJudges = JUDGES.filter(j => Boolean(judgeDevices[j] && !list.includes(judgeDevices[j])));
+            if (staleJudges.length > 0) {
+              setJudgeDevices(prev => {
+                const next = { ...prev };
+                let idx = 0;
+                for (const j of staleJudges) {
+                  if (idx < freeLive.length) {
+                    next[j] = freeLive[idx++];
+                  }
+                }
+                return next;
+              });
+            }
+          }
+        }
+
         // Update neutral status per assigned judge outside render
         const nextNeutral: Record<JudgeId, boolean> = { J1: false, J2: false, J3: false, J4: false };
         for (const j of JUDGES) {
