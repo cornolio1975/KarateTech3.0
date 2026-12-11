@@ -169,10 +169,6 @@ const LiveSystemStatus = ({ effectiveTatami, userEmail, isOnline, dbStatus }: { 
           </>
         )}
       </div>
-      <DisplayPlaylistModal
-        isOpen={isTopPlaylistOpen}
-        onClose={() => setIsTopPlaylistOpen(false)}
-      />
     </div>
   );
 };
