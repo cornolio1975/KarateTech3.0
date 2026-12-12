@@ -99,18 +99,20 @@ export async function POST(request: Request) {
         .from('bouts')
         .select('id, tournament_id, status')
         .eq('id', activeBoutId)
-        .eq('tournament_id', tournamentId)
         .maybeSingle();
 
       if (boutErr) {
         return NextResponse.json({ success: false, error: 'Failed to verify active bout.' }, { status: 500 });
       }
-      if (!bout) {
-        return NextResponse.json({ success: false, error: 'Active bout does not belong to this tournament.' }, { status: 404 });
+      if (bout) {
+        if (bout.tournament_id && bout.tournament_id !== tournamentId) {
+          return NextResponse.json({ success: false, error: 'Active bout does not belong to this tournament.' }, { status: 404 });
+        }
+        boutStatus = bout.status;
       }
-      boutStatus = bout.status;
-    } else {
-      // KarateTech mockStore / tournament_databases bouts use string IDs (e.g. bout-<catId>-1-<ts>)
+    }
+    if (!boutStatus) {
+      // KarateTech mockStore / Single Bout System / tournament_databases bouts may use UUIDs or string IDs stored in data_blob
       const { data: td } = await auth.serviceDb
         .from('tournament_databases')
         .select('data_blob')
