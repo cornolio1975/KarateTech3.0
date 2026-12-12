@@ -4,6 +4,29 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Video } from 'lucide-react';
 import { createReviewBuffer } from '@/lib/video-review/replay';
 import { formatReviewClock, getClipMarkers, motionFraction, ReviewMarker, shouldMarkMotion } from '@/lib/video-review/pilot';
+import { buildVideoStorageFilename, SaveVideoResult } from '@/lib/video-review/storage';
+import { useAiVideoStorage } from '@/lib/video-review/useAiVideoStorage';
+
+export const AI_VOTE_AGREEMENT_EVENT = 'kt-ai-vote-judge-agreement';
+export const AI_VOTE_AGREEMENT_CHANNEL = 'kt-ai-vote-evidence';
+
+export function dispatchTwoJudgeAiVoteAgreement(detail?: {
+  boutLabel?: string;
+  side?: 'AKA' | 'AO';
+  points?: number;
+}) {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(AI_VOTE_AGREEMENT_EVENT, { detail }));
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      const ch = new BroadcastChannel(AI_VOTE_AGREEMENT_CHANNEL);
+      ch.postMessage({ type: 'two-judge-agreement', detail });
+      ch.close();
+    } catch {
+      // BroadcastChannel optional.
+    }
+  }
+}
 
 const button = 'rounded-md border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-semibold hover:bg-white/10 disabled:opacity-40';
 type Props = {
@@ -13,19 +36,29 @@ type Props = {
   timeLeft?: number;
   timerActive?: boolean;
   finished?: boolean;
+  evidenceTrigger?: number;
 };
 type CameraAngle = { id: number; label: string };
-type CameraProps = Pick<Props, 'timeLeft' | 'timerActive'> & {
+type SaveClipFn = (opts: {
+  blob: Blob;
+  cameraLabel: string;
+  kind: 'evidence' | 'replay';
+  boutLabel?: string;
+  timestamp?: Date;
+}) => Promise<SaveVideoResult>;
+type CameraProps = Pick<Props, 'timeLeft' | 'timerActive' | 'boutLabel'> & {
   enabled: boolean;
   markerVersion: number;
   visible: boolean;
   panelOpen: boolean;
   angle: CameraAngle;
+  autoEvidenceSeq: number;
+  saveClip: SaveClipFn;
   claimDevice: (angleId: number, deviceId: string) => boolean;
   releaseDevice: (angleId: number) => void;
 };
 
-export default function KumiteVideoReview({ boutLabel, akaName, aoName, finished, ...clock }: Props) {
+export default function KumiteVideoReview({ boutLabel, akaName, aoName, finished, evidenceTrigger = 0, ...clock }: Props) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const selectedDevices = useRef(new Map<number, string>());
@@ -34,9 +67,38 @@ export default function KumiteVideoReview({ boutLabel, akaName, aoName, finished
   const [markerVersion, setMarkerVersion] = useState(0);
   const [angleId, setAngleId] = useState(0);
   const [cameraSession, setCameraSession] = useState(0);
+  const [autoEvidenceSeq, setAutoEvidenceSeq] = useState(0);
   const [angles, setAngles] = useState<CameraAngle[]>([
     { id: 0, label: 'Overview' }, { id: 1, label: 'AKA' }, { id: 2, label: 'AO' },
   ]);
+  const storage = useAiVideoStorage();
+
+  useEffect(() => {
+    if (evidenceTrigger > 0 && enabled && !finished) {
+      setAutoEvidenceSeq(seq => seq + 1);
+    }
+  }, [evidenceTrigger, enabled, finished]);
+
+  useEffect(() => {
+    if (!enabled || finished) return;
+    const trigger = () => setAutoEvidenceSeq(seq => seq + 1);
+    window.addEventListener(AI_VOTE_AGREEMENT_EVENT, trigger);
+    let ch: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        ch = new BroadcastChannel(AI_VOTE_AGREEMENT_CHANNEL);
+        ch.onmessage = (event) => {
+          if (event.data?.type === 'two-judge-agreement') trigger();
+        };
+      } catch {
+        ch = null;
+      }
+    }
+    return () => {
+      window.removeEventListener(AI_VOTE_AGREEMENT_EVENT, trigger);
+      ch?.close();
+    };
+  }, [enabled, finished]);
 
   const claimDevice = useCallback((id: number, deviceId: string) => {
     for (const [otherId, otherDevice] of selectedDevices.current) {
@@ -73,8 +135,25 @@ export default function KumiteVideoReview({ boutLabel, akaName, aoName, finished
           </div>
           <button type="button" className={button} onClick={() => dialog.current?.close()}>Close</button>
         </div>
-        <p className="my-3 text-sm text-gray-300">
-          Video stays in memory on this PC. Cameras keep recording when you close the panel. Use Stop camera on each angle to release it.
+        <div className="my-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs">
+          <div>
+            <span className="text-gray-400">Local AI Video Storage: </span>
+            {storage.permission === 'granted' && storage.folderName ? (
+              <span className="font-semibold text-emerald-300">{storage.folderName} (Ready)</span>
+            ) : storage.folderName && storage.permission === 'prompt' ? (
+              <span className="font-semibold text-amber-300">{storage.folderName} (Reconnect needed)</span>
+            ) : (
+              <span className="text-gray-300">Memory only (choose folder in Settings → AI Video Storage, or use Download)</span>
+            )}
+          </div>
+          {storage.folderName && storage.permission === 'prompt' && (
+            <button type="button" className={button} onClick={() => { void storage.reconnectFolder(); }}>
+              Reconnect folder
+            </button>
+          )}
+        </div>
+        <p className="mb-3 text-xs text-gray-300">
+          Cameras keep recording when you close the panel. Use Stop camera on each angle to release it.
         </p>
         <div className="mb-3 flex flex-wrap items-center gap-2" aria-label="Camera angles">
           {angles.map(angle => (
@@ -94,8 +173,8 @@ export default function KumiteVideoReview({ boutLabel, akaName, aoName, finished
         </button>
         {athlete && <p className="mb-2 text-sm text-gray-300">{selectedAngle?.label} · {athlete}</p>}
         {angles.map(angle => (
-          <ReviewCamera key={`${cameraSession}:${angle.id}`} {...clock} angle={angle} visible={angle.id === angleId} panelOpen={open}
-            enabled={enabled && !finished} markerVersion={markerVersion}
+          <ReviewCamera key={`${cameraSession}:${angle.id}`} {...clock} boutLabel={boutLabel} angle={angle} visible={angle.id === angleId} panelOpen={open}
+            enabled={enabled && !finished} markerVersion={markerVersion} autoEvidenceSeq={autoEvidenceSeq} saveClip={storage.saveClip}
             claimDevice={claimDevice} releaseDevice={releaseDevice} />
         ))}
         <p className="mt-3 text-xs text-gray-300">AI Vote marks visible motion for replay. The operator chooses the camera angle and reviews the footage.</p>
@@ -105,8 +184,8 @@ export default function KumiteVideoReview({ boutLabel, akaName, aoName, finished
 }
 
 function ReviewCamera({
-  timeLeft = 0, timerActive = false, enabled, markerVersion, visible, panelOpen, angle,
-  claimDevice, releaseDevice,
+  timeLeft = 0, timerActive = false, boutLabel, enabled, markerVersion, visible, panelOpen, angle,
+  autoEvidenceSeq, saveClip, claimDevice, releaseDevice,
 }: CameraProps) {
   const live = useRef<HTMLVideoElement>(null);
   const player = useRef<HTMLVideoElement>(null);
@@ -130,8 +209,10 @@ function ReviewCamera({
   const [camera, setCamera] = useState<MediaTrackSettings | null>(null);
   const [starting, setStarting] = useState(false);
   const [capturing, setCapturing] = useState(false);
-  const [clip, setClip] = useState<{ url: string; markerVersion: number; markers: ReturnType<typeof getClipMarkers> } | null>(null);
+  const [clip, setClip] = useState<{ url: string; downloadName: string; markerVersion: number; markers: ReturnType<typeof getClipMarkers> } | null>(null);
+  const [saveStatus, setSaveStatus] = useState<{ state: 'idle' | 'saving' | 'saved' | 'fallback'; text: string }>({ state: 'idle', text: '' });
   const [error, setError] = useState('');
+  const lastEvidenceSeq = useRef(0);
 
   const dispose = useCallback(() => {
     generation.current++;
@@ -276,26 +357,78 @@ function ReviewCamera({
     return () => window.clearInterval(interval);
   }, [enabled, camera, markerVersion]);
 
-  async function capture() {
-    if (!buffer.current || capturing) return;
+  const captureAndStore = useCallback(async (kind: 'replay' | 'evidence') => {
+    if (!buffer.current) return;
     const current = generation.current;
-    setCapturing(true);
-    setError('');
+    if (kind === 'replay') {
+      if (capturing) return;
+      setCapturing(true);
+      setError('');
+    }
     try {
       const result = await buffer.current.capture();
       if (generation.current !== current) return;
       if (!result) {
-        setError('Replay is warming up. Wait a moment, then try again.');
+        if (kind === 'replay') setError('Replay is warming up. Wait a moment, then try again.');
         return;
       }
+      const downloadName = buildVideoStorageFilename({
+        cameraLabel: angle.label,
+        mimeType: result.blob.type,
+        kind,
+        boutLabel,
+      });
       if (clipUrl.current) URL.revokeObjectURL(clipUrl.current);
       clipUrl.current = URL.createObjectURL(result.blob);
-      setClip({ url: clipUrl.current, markerVersion, markers: getClipMarkers(markers.current, result.startedAt, result.endedAt) });
+      setClip({
+        url: clipUrl.current,
+        downloadName,
+        markerVersion,
+        markers: getClipMarkers(markers.current, result.startedAt, result.endedAt),
+      });
+
+      setSaveStatus({ state: 'saving', text: `Saving ${kind} (${angle.label})…` });
+      void saveClip({
+        blob: result.blob,
+        cameraLabel: angle.label,
+        kind,
+        boutLabel,
+      }).then((res) => {
+        if (generation.current !== current) return;
+        if (res.ok) {
+          setSaveStatus({ state: 'saved', text: `Saved to ${res.folderName}: ${res.filename}` });
+        } else {
+          setSaveStatus({ state: 'fallback', text: res.message });
+        }
+      }).catch(() => {
+        if (generation.current !== current) return;
+        setSaveStatus({
+          state: 'fallback',
+          text: 'Could not write to local folder. Replay stays in memory — use Download.',
+        });
+      });
     } catch {
-      if (generation.current === current) setError('Could not capture a replay. Stop and restart the camera, then retry.');
+      if (generation.current === current && kind === 'replay') {
+        setError('Could not capture a replay. Stop and restart the camera, then retry.');
+      }
     } finally {
-      if (generation.current === current) setCapturing(false);
+      if (generation.current === current && kind === 'replay') {
+        setCapturing(false);
+      }
     }
+  }, [angle.label, boutLabel, capturing, markerVersion, saveClip]);
+
+  useEffect(() => {
+    if (autoEvidenceSeq > lastEvidenceSeq.current && enabled && camera && buffer.current) {
+      lastEvidenceSeq.current = autoEvidenceSeq;
+      void captureAndStore('evidence');
+    } else {
+      lastEvidenceSeq.current = autoEvidenceSeq;
+    }
+  }, [autoEvidenceSeq, enabled, camera, captureAndStore]);
+
+  async function capture() {
+    await captureAndStore('replay');
   }
 
   function step(direction: number) {
@@ -339,12 +472,20 @@ function ReviewCamera({
             <button type="button" className={button} onClick={() => step(1)}>Next frame</button>
             <button type="button" className={button} onClick={() => { if (player.current) player.current.playbackRate = 0.5; }}>½ speed</button>
             <button type="button" className={button} onClick={() => { if (player.current) player.current.playbackRate = 1; }}>Normal speed</button>
+            <a href={clip.url} download={clip.downloadName} className={button}>Download</a>
             <button type="button" className={button} onClick={() => {
               URL.revokeObjectURL(clip.url);
               clipUrl.current = '';
               setClip(null);
             }}>Back to live camera</button>
           </div>
+          {saveStatus.state !== 'idle' && (
+            <p role="status" className={`text-xs ${
+              saveStatus.state === 'saved' ? 'text-emerald-300' : saveStatus.state === 'saving' ? 'text-sky-300' : 'text-amber-300'
+            }`}>
+              {saveStatus.text}
+            </p>
+          )}
           {enabled && clip.markerVersion === markerVersion && clip.markers.length > 0 && <ul aria-label="Experimental motion markers" className="flex flex-wrap gap-1.5">
             {clip.markers.map(({ seek, clock }, i) => <li key={i}><button type="button" className={button}
               onClick={() => { if (player.current) player.current.currentTime = Math.max(0, seek - 0.35); }}>

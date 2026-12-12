@@ -27,7 +27,7 @@ export function createReviewBuffer(stream: MediaStream, onError: () => void) {
           chunks.push(data);
         }
       };
-      recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType }));
+      recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType || mimeType || 'video/webm' }));
       recorder.onerror = () => {
         resolve(new Blob());
         if (!closed) onError();

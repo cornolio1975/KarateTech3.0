@@ -3,10 +3,11 @@
 import React, { useState, useEffect } from 'react';
 import { useTournament, SystemUser, AccessibilitySettings } from '@/context/TournamentContext';
 import { useKumiteVideoReviewAccess } from '@/lib/video-review/access';
+import { useAiVideoStorage } from '@/lib/video-review/useAiVideoStorage';
 import { db, basePath, supabase } from '@/db/dbClient';
 import { 
   Save, Trash2, ShieldAlert, UserPlus, Edit2, Check, X, 
-  Shield, Users, Eye, Accessibility, Info, Trophy, Palette, Lock, Camera
+  Shield, Users, Eye, Accessibility, Info, Trophy, Palette, Lock, Camera, FolderOpen
 } from 'lucide-react';
 
 export default function SettingsPage() {
@@ -23,6 +24,7 @@ export default function SettingsPage() {
   } = useTournament();
 
   const videoReview = useKumiteVideoReviewAccess();
+  const aiVideoStorage = useAiVideoStorage();
   const [localName, setLocalName] = useState(tournamentName);
   const [localStream, setLocalStream] = useState(liveStreamUrl);
   const [localLogo, setLocalLogo] = useState(logoUrl);
@@ -454,18 +456,133 @@ export default function SettingsPage() {
       )}
 
       {videoReview.canConfigure && (
-        <section className="rounded-xl border border-border bg-card p-6">
-          <label className="flex items-center gap-2 text-sm font-semibold">
-            <input type="checkbox" checked={videoReview.enabled} onChange={event => {
-              try {
-                videoReview.setEnabled(event.target.checked);
-              } catch {
-                setMessage({ type: 'error', text: 'Could not save the video review setting on this browser.' });
-              }
-            }} />
-            Enable Kumite Video Review and AI Vote
-          </label>
-          <p className="mt-2 text-xs text-muted-foreground">Applies immediately to this browser, including other open tabs.</p>
+        <section className="rounded-xl border border-border bg-card p-6 space-y-5">
+          <div>
+            <label className="flex items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" checked={videoReview.enabled} onChange={event => {
+                try {
+                  videoReview.setEnabled(event.target.checked);
+                } catch {
+                  setMessage({ type: 'error', text: 'Could not save the video review setting on this browser.' });
+                }
+              }} />
+              Enable Kumite Video Review and AI Vote
+            </label>
+            <p className="mt-2 text-xs text-muted-foreground">Applies immediately to this browser, including other open tabs.</p>
+          </div>
+
+          <div className="border-t border-border pt-4 space-y-3" aria-label="AI Video Storage">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <FolderOpen className="h-4 w-4 text-primary" />
+                <h2 className="text-sm font-bold uppercase tracking-wider text-foreground">AI Video Storage</h2>
+              </div>
+              <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                aiVideoStorage.permission === 'granted'
+                  ? 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30'
+                  : aiVideoStorage.permission === 'prompt' || aiVideoStorage.permission === 'denied'
+                    ? 'bg-amber-500/15 text-amber-500 border border-amber-500/30'
+                    : 'bg-secondary text-muted-foreground border border-border'
+              }`}>
+                {aiVideoStorage.permission === 'granted'
+                  ? 'Connected (Read/Write)'
+                  : aiVideoStorage.permission === 'prompt'
+                    ? 'Reconnect Required'
+                    : aiVideoStorage.permission === 'denied'
+                      ? 'Permission Denied'
+                      : aiVideoStorage.permission === 'unsupported'
+                        ? 'Browser Folder Picker Unavailable'
+                        : 'No Folder Selected'}
+              </span>
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              Choose a folder on this scoring PC&apos;s internal drive, a connected USB drive, or an external SSD.
+              Automatic two-judge AI Vote evidence and manual replays are saved directly to this folder. Only the
+              folder permission handle is stored in browser preferences; no video is uploaded to Supabase, SQLite, or any server.
+            </p>
+
+            <div className="rounded-lg border border-border bg-secondary/40 px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="text-muted-foreground">Selected folder: </span>
+                <span className="font-semibold text-foreground">
+                  {aiVideoStorage.folderName || 'None'}
+                </span>
+              </div>
+              {aiVideoStorage.updatedAt && (
+                <span className="text-[11px] text-muted-foreground">
+                  Updated {new Date(aiVideoStorage.updatedAt).toLocaleString()}
+                </span>
+              )}
+            </div>
+
+            {aiVideoStorage.error && (
+              <p role="alert" className="text-xs font-medium text-amber-500">
+                {aiVideoStorage.error}
+              </p>
+            )}
+
+            {!aiVideoStorage.supported ? (
+              <p className="text-xs text-amber-500">
+                This browser does not support folder selection (File System Access API). Use a Chromium desktop browser (Chrome or Edge) over HTTPS or localhost, or use the in-memory Download fallback during review.
+              </p>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={aiVideoStorage.busy}
+                  onClick={async () => {
+                    try {
+                      const next = await aiVideoStorage.chooseFolder();
+                      if (next.folderName) {
+                        setMessage({ type: 'success', text: `AI Video Storage folder set to "${next.folderName}".` });
+                      }
+                    } catch (err) {
+                      setMessage({
+                        type: 'error',
+                        text: err instanceof Error ? err.message : 'Could not select AI Video Storage folder.',
+                      });
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+                >
+                  {aiVideoStorage.folderName ? 'Change Folder' : 'Choose Folder'}
+                </button>
+
+                {aiVideoStorage.folderName && aiVideoStorage.permission !== 'granted' && (
+                  <button
+                    type="button"
+                    disabled={aiVideoStorage.busy}
+                    onClick={async () => {
+                      const next = await aiVideoStorage.reconnectFolder();
+                      if (next.permission === 'granted') {
+                        setMessage({ type: 'success', text: `Reconnected AI Video Storage folder "${next.folderName}".` });
+                      } else {
+                        setMessage({ type: 'error', text: next.error || 'Could not reconnect folder permission.' });
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-amber-500 text-black text-xs font-semibold hover:bg-amber-400 disabled:opacity-50"
+                  >
+                    Reconnect Folder
+                  </button>
+                )}
+
+                {aiVideoStorage.folderName && (
+                  <button
+                    type="button"
+                    disabled={aiVideoStorage.busy}
+                    onClick={async () => {
+                      await aiVideoStorage.clearFolder();
+                      setMessage({ type: 'success', text: 'Cleared AI Video Storage folder preference. Existing saved files on disk were preserved.' });
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-border bg-secondary text-foreground text-xs font-semibold hover:bg-secondary/80 disabled:opacity-50"
+                  >
+                    Clear Folder
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </section>
       )}
 
