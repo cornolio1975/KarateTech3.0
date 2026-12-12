@@ -142,6 +142,74 @@ export default function WirelessJudgePopupModal({
             })}
           </div>
 
+          {/* Small Result Summary Panel (Point | Flag Count in Red & Blue) */}
+          {(() => {
+            const akaSignals = JUDGES.map(j => ({ j, sig: signals[j] })).filter((x): x is { j: JudgeId; sig: JudgeBoxSignal } => x.sig?.colour === 'AKA');
+            const aoSignals = JUDGES.map(j => ({ j, sig: signals[j] })).filter((x): x is { j: JudgeId; sig: JudgeBoxSignal } => x.sig?.colour === 'AO');
+            const formatSidePoints = (list: Array<{ j: JudgeId; sig: JudgeBoxSignal }>) => {
+              if (list.length === 0) return '—';
+              const uniquePts = Array.from(new Set(list.map(x => x.sig.value))).sort((a, b) => a - b);
+              return uniquePts.map(v => formatValueLabel(v)).join(' / ');
+            };
+            return (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className={`rounded-xl border px-4 py-2.5 flex items-center justify-between gap-3 ${
+                  akaSignals.length > 0
+                    ? 'bg-red-600/20 border-red-500/60 text-red-100'
+                    : 'bg-white/[0.03] border-white/10 text-white/40'
+                }`}>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="px-2 py-0.5 rounded bg-red-600 text-white text-[11px] font-black uppercase tracking-wider shrink-0">
+                      AKA
+                    </span>
+                    <span className="text-xs md:text-sm font-black truncate">
+                      {formatSidePoints(akaSignals)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-xs font-extrabold uppercase tracking-wider">
+                      {akaSignals.length} {akaSignals.length === 1 ? 'Flag' : 'Flags'}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {akaSignals.map(({ j }) => (
+                        <span key={j} className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-black">
+                          {j}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className={`rounded-xl border px-4 py-2.5 flex items-center justify-between gap-3 ${
+                  aoSignals.length > 0
+                    ? 'bg-blue-600/20 border-blue-500/60 text-blue-100'
+                    : 'bg-white/[0.03] border-white/10 text-white/40'
+                }`}>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="px-2 py-0.5 rounded bg-blue-600 text-white text-[11px] font-black uppercase tracking-wider shrink-0">
+                      AO
+                    </span>
+                    <span className="text-xs md:text-sm font-black truncate">
+                      {formatSidePoints(aoSignals)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-xs font-extrabold uppercase tracking-wider">
+                      {aoSignals.length} {aoSignals.length === 1 ? 'Flag' : 'Flags'}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {aoSignals.map(({ j }) => (
+                        <span key={j} className="px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-black">
+                          {j}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* WKF Agreement Result */}
           <div
             className={`rounded-2xl border-2 p-4 md:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
