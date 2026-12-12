@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Lock, PauseCircle, RefreshCw, ShieldAlert, X } from 'lucide-react';
 import type { JudgeId, Value } from '@/lib/controllers/gesture';
 
@@ -26,6 +26,7 @@ interface WirelessJudgePopupModalProps {
   aoName?: string;
   readOnly?: boolean;
   onAward?: (side: 'aka' | 'ao', points: Value) => void;
+  onAwardBoth?: (akaPoints: Value | 0, aoPoints: Value | 0) => void;
   onRefresh?: () => void;
   onDismiss?: () => void;
 }
@@ -46,9 +47,21 @@ export default function WirelessJudgePopupModal({
   aoName,
   readOnly = false,
   onAward,
+  onAwardBoth,
   onRefresh,
   onDismiss,
 }: WirelessJudgePopupModalProps) {
+  const [selectedAka, setSelectedAka] = useState<Value | 0>(0);
+  const [selectedAo, setSelectedAo] = useState<Value | 0>(0);
+
+  useEffect(() => {
+    if (!isOpen || agreement.status === 'AGREED') return;
+    const akaVotes = JUDGES.map(j => signals[j]).filter((s): s is JudgeBoxSignal => !!s && s.colour === 'AKA');
+    const aoVotes = JUDGES.map(j => signals[j]).filter((s): s is JudgeBoxSignal => !!s && s.colour === 'AO');
+    setSelectedAka(akaVotes.length > 0 ? (Math.min(...akaVotes.map(v => v.value)) as Value) : 0);
+    setSelectedAo(aoVotes.length > 0 ? (Math.min(...aoVotes.map(v => v.value)) as Value) : 0);
+  }, [isOpen, agreement.status, agreement.akaCount, agreement.aoCount, signals]);
+
   if (!isOpen) return null;
 
   return (
@@ -179,22 +192,71 @@ export default function WirelessJudgePopupModal({
                     Confirm & Award {agreement.colour} {formatValueLabel(agreement.value)}
                   </button>
                 ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => onAward('aka', 1)}
-                      className="px-5 py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-black text-sm uppercase tracking-wider cursor-pointer"
-                    >
-                      Award AKA +1
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onAward('ao', 1)}
-                      className="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-sm uppercase tracking-wider cursor-pointer"
-                    >
-                      Award AO +1
-                    </button>
-                  </>
+                  <div className="flex flex-col gap-3 w-full">
+                    <div className="flex flex-wrap items-center gap-3">
+                      {/* AKA Selector */}
+                      <div className="flex items-center gap-1.5 rounded-xl border border-red-500/40 bg-red-500/10 p-1.5">
+                        <span className="px-2 text-xs font-black uppercase text-red-300">AKA</span>
+                        {([0, 1, 2, 3] as const).map(val => (
+                          <button
+                            key={`aka-${val}`}
+                            type="button"
+                            onClick={() => setSelectedAka(val)}
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-black uppercase transition cursor-pointer ${
+                              selectedAka === val
+                                ? 'bg-red-600 text-white shadow'
+                                : 'bg-black/30 text-red-200/70 hover:bg-red-500/20'
+                            }`}
+                          >
+                            {val === 0 ? 'None' : `+${val}`}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* AO Selector */}
+                      <div className="flex items-center gap-1.5 rounded-xl border border-blue-500/40 bg-blue-500/10 p-1.5">
+                        <span className="px-2 text-xs font-black uppercase text-blue-300">AO</span>
+                        {([0, 1, 2, 3] as const).map(val => (
+                          <button
+                            key={`ao-${val}`}
+                            type="button"
+                            onClick={() => setSelectedAo(val)}
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-black uppercase transition cursor-pointer ${
+                              selectedAo === val
+                                ? 'bg-blue-600 text-white shadow'
+                                : 'bg-black/30 text-blue-200/70 hover:bg-blue-500/20'
+                            }`}
+                          >
+                            {val === 0 ? 'None' : `+${val}`}
+                          </button>
+                        ))}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={selectedAka === 0 && selectedAo === 0}
+                        onClick={() => {
+                          if (selectedAka === 0 && selectedAo === 0) return;
+                          if (onAwardBoth) {
+                            onAwardBoth(selectedAka, selectedAo);
+                          } else if (selectedAka > 0) {
+                            onAward('aka', selectedAka as Value);
+                          } else if (selectedAo > 0) {
+                            onAward('ao', selectedAo as Value);
+                          }
+                        }}
+                        className="px-5 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-black font-black text-sm uppercase tracking-wider shadow-lg transition cursor-pointer"
+                      >
+                        {selectedAka > 0 && selectedAo > 0
+                          ? `Send Both (AKA +${selectedAka} & AO +${selectedAo}) to Scoreboard`
+                          : selectedAka > 0
+                            ? `Send AKA +${selectedAka} to Scoreboard`
+                            : selectedAo > 0
+                              ? `Send AO +${selectedAo} to Scoreboard`
+                              : 'Select Award to Send'}
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
 

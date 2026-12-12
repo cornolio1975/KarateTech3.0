@@ -1440,6 +1440,69 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
     }
   }, [scoreAka, scoreAo, senshuAka, senshuAo, firstScorer, hasTimerRun, triggerBuzzer, pointsAka, pointsAo, eventsAka, eventsAo, c1Aka, c1Ao, bout, timerActive, competitorAka, competitorAo, boutId]);
 
+  const handleAddSimultaneousScore = useCallback((akaPoints: number, aoPoints: number) => {
+    if (akaPoints <= 0 && aoPoints <= 0) return;
+    if (akaPoints > 0 && aoPoints <= 0) {
+      handleAddScore('aka', akaPoints);
+      return;
+    }
+    if (aoPoints > 0 && akaPoints <= 0) {
+      handleAddScore('ao', aoPoints);
+      return;
+    }
+    if (bout?.status === 'Completed') return;
+    if (c1Aka >= 5 || c1Ao >= 5) return;
+    pushHistory();
+
+    const now = Date.now();
+    const techLabel = (pts: number) => (pts === 3 ? 'Ippon' : pts === 2 ? 'Waza-ari' : 'Yuko');
+    const finalScoreAka = Math.max(0, scoreAka + akaPoints);
+    const finalScoreAo = Math.max(0, scoreAo + aoPoints);
+
+    setScoreAka(finalScoreAka);
+    setPointsAka(prev => [...prev, akaPoints]);
+    setEventsAka(prev => [
+      ...prev,
+      {
+        fighter: competitorAka?.full_name || 'AKA',
+        points: akaPoints,
+        technique: techLabel(akaPoints),
+        timestamp: now,
+        matchId: boutId || '',
+      },
+    ]);
+
+    setScoreAo(finalScoreAo);
+    setPointsAo(prev => [...prev, aoPoints]);
+    setEventsAo(prev => [
+      ...prev,
+      {
+        fighter: competitorAo?.full_name || 'AO',
+        points: aoPoints,
+        technique: techLabel(aoPoints),
+        timestamp: now,
+        matchId: boutId || '',
+      },
+    ]);
+
+    if (onLogEvent) {
+      onLogEvent('SCORE', `AIUCHI: AKA scored ${techLabel(akaPoints).toUpperCase()} & AO scored ${techLabel(aoPoints).toUpperCase()}`);
+    }
+
+    if (firstScorer === null || firstScorer === 'none') {
+      setFirstScorer('none');
+      setStoppageScorers(['aka', 'ao']);
+    }
+
+    if (Math.abs(finalScoreAka - finalScoreAo) >= 8) {
+      setTimerActive(false);
+      triggerBuzzer();
+      const finalWinner = finalScoreAka > finalScoreAo ? 'aka' : 'ao';
+      setWinnerSide(finalWinner);
+      setWinMethod('Points');
+    }
+  }, [handleAddScore, bout, c1Aka, c1Ao, pushHistory, scoreAka, scoreAo, competitorAka, competitorAo, boutId, onLogEvent, firstScorer, triggerBuzzer]);
+
   // Manage Penalties WKF System: C1, C2, C3, HC, H (level 1 to 5)
   const handleTogglePenalty = (side: 'aka' | 'ao', level: number) => {
     if (!bout || bout.status === 'Completed') return;
@@ -2970,6 +3033,10 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
         aoName={competitorAo?.full_name}
         onAward={(side, points) => {
           handleAddScore(side, points);
+          resetWirelessBoxes();
+        }}
+        onAwardBoth={(akaPts, aoPts) => {
+          handleAddSimultaneousScore(akaPts, aoPts);
           resetWirelessBoxes();
         }}
         onRefresh={resetWirelessBoxes}
