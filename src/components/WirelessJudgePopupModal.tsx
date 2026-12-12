@@ -39,6 +39,26 @@ function formatValueLabel(v: Value): string {
   return 'IPPON (+3)';
 }
 
+function JudgeFlagSvg({ side, className = 'w-8 h-8' }: { side: 'AKA' | 'AO'; className?: string }) {
+  const fill = side === 'AKA' ? '#ef4444' : '#3b82f6';
+  const stroke = side === 'AKA' ? '#fca5a5' : '#93c5fd';
+  return (
+    <svg viewBox="0 0 36 36" fill="none" aria-hidden="true" className={className}>
+      {/* Flag pole */}
+      <rect x="6" y="4" width="3" height="28" rx="1.5" fill="#e2e8f0" />
+      <circle cx="7.5" cy="4" r="2" fill="#f8fafc" />
+      {/* Waving flag cloth */}
+      <path
+        d="M9 6.5C13.5 5 18 8.5 23 6.5C26 5.3 28.5 6 30.5 7.2V19.5C28.5 18.3 26 17.6 23 18.8C18 20.8 13.5 17.3 9 18.8V6.5Z"
+        fill={fill}
+        stroke={stroke}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export default function WirelessJudgePopupModal({
   isOpen,
   signals,
@@ -118,13 +138,16 @@ export default function WirelessJudgePopupModal({
                   </span>
                   {sig ? (
                     <>
-                      <span
-                        className={`text-3xl md:text-5xl font-black uppercase tracking-wide ${
-                          isAka ? 'text-red-300' : 'text-blue-300'
-                        }`}
-                      >
-                        {sig.colour}
-                      </span>
+                      <div className="flex items-center justify-center gap-2.5">
+                        <JudgeFlagSvg side={sig.colour} className="w-9 h-9 md:w-12 md:h-12 drop-shadow-lg shrink-0" />
+                        <span
+                          className={`text-3xl md:text-5xl font-black uppercase tracking-wide ${
+                            isAka ? 'text-red-300' : 'text-blue-300'
+                          }`}
+                        >
+                          {sig.colour}
+                        </span>
+                      </div>
                       <span className="mt-2 text-lg md:text-2xl font-extrabold text-white">
                         {formatValueLabel(sig.value)}
                       </span>
@@ -166,13 +189,14 @@ export default function WirelessJudgePopupModal({
                       {formatSidePoints(akaSignals)}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0">
                     <span className="text-xs font-extrabold uppercase tracking-wider">
                       {akaSignals.length} {akaSignals.length === 1 ? 'Flag' : 'Flags'}
                     </span>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1.5">
                       {akaSignals.map(({ j }) => (
-                        <span key={j} className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-black">
+                        <span key={j} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-950/80 border border-red-400/50 text-white text-[10px] font-black">
+                          <JudgeFlagSvg side="AKA" className="w-4 h-4 shrink-0" />
                           {j}
                         </span>
                       ))}
@@ -193,13 +217,14 @@ export default function WirelessJudgePopupModal({
                       {formatSidePoints(aoSignals)}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0">
                     <span className="text-xs font-extrabold uppercase tracking-wider">
                       {aoSignals.length} {aoSignals.length === 1 ? 'Flag' : 'Flags'}
                     </span>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1.5">
                       {aoSignals.map(({ j }) => (
-                        <span key={j} className="px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-black">
+                        <span key={j} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-950/80 border border-blue-400/50 text-white text-[10px] font-black">
+                          <JudgeFlagSvg side="AO" className="w-4 h-4 shrink-0" />
                           {j}
                         </span>
                       ))}
