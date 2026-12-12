@@ -78,8 +78,8 @@ export default function WirelessJudgePopupModal({
     if (!isOpen || agreement.status === 'AGREED') return;
     const akaVotes = JUDGES.map(j => signals[j]).filter((s): s is JudgeBoxSignal => !!s && s.colour === 'AKA');
     const aoVotes = JUDGES.map(j => signals[j]).filter((s): s is JudgeBoxSignal => !!s && s.colour === 'AO');
-    setSelectedAka(akaVotes.length > 0 ? (Math.min(...akaVotes.map(v => v.value)) as Value) : 0);
-    setSelectedAo(aoVotes.length > 0 ? (Math.min(...aoVotes.map(v => v.value)) as Value) : 0);
+    setSelectedAka(akaVotes.length > 0 ? (Math.max(...akaVotes.map(v => v.value)) as Value) : 0);
+    setSelectedAo(aoVotes.length > 0 ? (Math.max(...aoVotes.map(v => v.value)) as Value) : 0);
   }, [isOpen, agreement.status, agreement.akaCount, agreement.aoCount, signals]);
 
   if (!isOpen) return null;
@@ -171,8 +171,8 @@ export default function WirelessJudgePopupModal({
             const aoSignals = JUDGES.map(j => ({ j, sig: signals[j] })).filter((x): x is { j: JudgeId; sig: JudgeBoxSignal } => x.sig?.colour === 'AO');
             const formatSidePoints = (list: Array<{ j: JudgeId; sig: JudgeBoxSignal }>) => {
               if (list.length === 0) return '—';
-              const uniquePts = Array.from(new Set(list.map(x => x.sig.value))).sort((a, b) => a - b);
-              return uniquePts.map(v => formatValueLabel(v)).join(' / ');
+              const highest = Math.max(...list.map(x => x.sig.value)) as Value;
+              return formatValueLabel(highest);
             };
             return (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

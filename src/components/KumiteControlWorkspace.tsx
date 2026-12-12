@@ -230,12 +230,12 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
         return { status: 'AIUCHI_CONFLICT', colour: null, value: null, akaCount: aka.length, aoCount: ao.length };
       }
       if (aka.length >= 2) {
-        const minVal = Math.min(...aka.map(a => a.value)) as Value;
-        return { status: 'AGREED', colour: 'AKA', value: minVal, akaCount: aka.length, aoCount: ao.length };
+        const maxVal = Math.max(...aka.map(a => a.value)) as Value;
+        return { status: 'AGREED', colour: 'AKA', value: maxVal, akaCount: aka.length, aoCount: ao.length };
       }
       if (ao.length >= 2) {
-        const minVal = Math.min(...ao.map(a => a.value)) as Value;
-        return { status: 'AGREED', colour: 'AO', value: minVal, akaCount: aka.length, aoCount: ao.length };
+        const maxVal = Math.max(...ao.map(a => a.value)) as Value;
+        return { status: 'AGREED', colour: 'AO', value: maxVal, akaCount: aka.length, aoCount: ao.length };
       }
       return { status: 'PENDING', colour: null, value: null, akaCount: aka.length, aoCount: ao.length };
     },
