@@ -2077,9 +2077,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
     <div className={
       embeddedInOperator
         ? 'relative h-full w-full overflow-hidden bg-[#0b0b10] text-white flex flex-col'
-        : isFullscreen
-          ? 'relative h-[100dvh] w-full overflow-hidden max-md:h-auto max-md:min-h-[100dvh] max-md:overflow-y-auto bg-[#0b0b10] text-white flex flex-col'
-          : 'relative h-[calc(100dvh-52px)] w-full overflow-hidden max-md:h-auto max-md:min-h-[100dvh] max-md:overflow-y-auto bg-[#0b0b10] text-white flex flex-col'
+        : 'relative h-[calc(100dvh-56px)] w-full overflow-hidden max-md:h-auto max-md:min-h-[100dvh] max-md:overflow-y-auto bg-[#0b0b10] text-white flex flex-col'
     }>
       {/* Header */}
       <header className="bg-[#0b0b10] border-b border-white/5 px-4 py-1.5 flex items-center justify-between shrink-0">
@@ -2701,7 +2699,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
       </main>
 
       {/* Keyboard guide footer / Function Dock */}
-      <footer className="bg-[#0e0e14] border-t border-white/10 px-4 py-2 flex items-center justify-between text-[10px] text-gray-400 font-semibold shrink-0 flex-wrap gap-2 shadow-2xl z-20">
+      <footer className="bg-[#0e0e14] border-t border-white/10 px-3 py-1.5 flex items-center justify-between text-[10px] text-gray-400 font-semibold shrink-0 flex-wrap gap-1.5 shadow-2xl z-20">
         <div className="flex gap-2.5 items-center">
           <span>Shortcuts:</span>
           <span><b className="text-gray-400">Space</b> Start/Stop</span>
