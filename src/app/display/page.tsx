@@ -1224,8 +1224,8 @@ function SpectatorDisplayContent() {
   const akaScoreShiftClass = '';
   const aoScoreShiftClass = '';
 
-  const akaScoreSizeClass = 'text-[180px] lg:text-[260px]';
-  const aoScoreSizeClass = 'text-[180px] lg:text-[260px]';
+  const akaScoreSizeClass = akaTwoDigitScore ? 'text-[180px] lg:text-[260px]' : 'text-[220px] lg:text-[320px]';
+  const aoScoreSizeClass = aoTwoDigitScore ? 'text-[180px] lg:text-[260px]' : 'text-[220px] lg:text-[320px]';
 
   const akaSummaryBoxClass = akaTwoDigitScore ? 'h-full px-2 py-2.5' : 'h-full px-2.5 py-2.5';
   const aoSummaryBoxClass = aoTwoDigitScore ? 'h-full px-2 py-2.5' : 'h-full px-2.5 py-2.5';
