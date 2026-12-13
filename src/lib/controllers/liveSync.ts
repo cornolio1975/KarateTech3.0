@@ -46,6 +46,8 @@ export type WirelessSyncMessage =
         value: 1 | 2 | 3 | null;
         akaCount: number;
         aoCount: number;
+        akaSuggestedValue?: 1 | 2 | 3 | null;
+        aoSuggestedValue?: 1 | 2 | 3 | null;
       };
       akaName?: string;
       aoName?: string;

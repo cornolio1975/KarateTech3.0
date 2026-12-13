@@ -7,7 +7,7 @@ export const WKF_RULE_METADATA = {
   effectiveDate: '2024-01-01',
   articles: [
     'Article 4 (Judging Operation — 4 Corner Judges + 1 Referee)',
-    'Article 6 / Article 8 (Scoring: Yuko 1, Waza-ari 2, Ippon 3; Lower score on differing values; Aiuchi simultaneous techniques)',
+    'Article 12.1.1–12.1.4 (Scoring: >= 2 distinct judges; strict majority value if > half agree, else highest signalled value; Aiuchi simultaneous techniques)',
     'Electronic Scoring Protocol (1.5s / 1500ms judge agreement window & post-time grace)',
   ],
   agreementWindowMs: 1500,
@@ -42,16 +42,119 @@ export interface WkfAgreementDecision {
   requiresRefereeDecision: boolean;
 }
 
+export interface JudgePanelAgreementSummary {
+  status: 'PENDING' | 'AGREED' | 'AIUCHI_CONFLICT';
+  colour: 'AKA' | 'AO' | null;
+  value: Value | null;
+  akaCount: number;
+  aoCount: number;
+  akaSuggestedValue: Value | null;
+  aoSuggestedValue: Value | null;
+}
+
+/**
+ * Resolve the suggested WKF score value for one athlete from >= 2 distinct judge signals.
+ * - Article 12.1.4: If strictly more than half of the athlete's judges signal the same value, suggest that value.
+ * - Article 12.1.3: Otherwise, suggest the highest signalled value.
+ * - Returns null if fewer than 2 distinct judges signalled that athlete.
+ */
+export function resolveWkfSideScoreSuggestion(values: readonly Value[]): {
+  value: Value | null;
+  usedMajorityRule: boolean;
+} {
+  if (values.length < 2) {
+    return { value: null, usedMajorityRule: false };
+  }
+  const counts = new Map<Value, number>();
+  for (const v of values) {
+    counts.set(v, (counts.get(v) ?? 0) + 1);
+  }
+  const half = values.length / 2;
+  for (const [val, count] of counts.entries()) {
+    if (count > half) {
+      return { value: val, usedMajorityRule: true };
+    }
+  }
+  return {
+    value: Math.max(...values) as Value,
+    usedMajorityRule: false,
+  };
+}
+
+/**
+ * Shared 4-judge panel agreement resolver used by Operator Console, Referee Display, and Award Popup.
+ */
+export function resolveJudgePanelAgreement(
+  boxes: Record<JudgeId, { colour: 'AKA' | 'AO'; value: Value } | null>
+): JudgePanelAgreementSummary {
+  const judges: JudgeId[] = ['J1', 'J2', 'J3', 'J4'];
+  const akaValues: Value[] = [];
+  const aoValues: Value[] = [];
+
+  for (const j of judges) {
+    const sig = boxes[j];
+    if (!sig) continue;
+    if (sig.colour === 'AKA') akaValues.push(sig.value);
+    else if (sig.colour === 'AO') aoValues.push(sig.value);
+  }
+
+  const akaSuggestedValue = resolveWkfSideScoreSuggestion(akaValues).value;
+  const aoSuggestedValue = resolveWkfSideScoreSuggestion(aoValues).value;
+
+  if (akaSuggestedValue !== null && aoSuggestedValue !== null) {
+    return {
+      status: 'AIUCHI_CONFLICT',
+      colour: null,
+      value: null,
+      akaCount: akaValues.length,
+      aoCount: aoValues.length,
+      akaSuggestedValue,
+      aoSuggestedValue,
+    };
+  }
+  if (akaSuggestedValue !== null) {
+    return {
+      status: 'AGREED',
+      colour: 'AKA',
+      value: akaSuggestedValue,
+      akaCount: akaValues.length,
+      aoCount: aoValues.length,
+      akaSuggestedValue,
+      aoSuggestedValue: null,
+    };
+  }
+  if (aoSuggestedValue !== null) {
+    return {
+      status: 'AGREED',
+      colour: 'AO',
+      value: aoSuggestedValue,
+      akaCount: akaValues.length,
+      aoCount: aoValues.length,
+      akaSuggestedValue: null,
+      aoSuggestedValue,
+    };
+  }
+  return {
+    status: 'PENDING',
+    colour: null,
+    value: null,
+    akaCount: akaValues.length,
+    aoCount: aoValues.length,
+    akaSuggestedValue: null,
+    aoSuggestedValue: null,
+  };
+}
+
 /**
  * Evaluates corner judge signals inside a 1500ms WKF electronic scoring exchange window.
  *
- * Rules implemented (WKF Kumite Competition Rules 2024/2026):
+ * Rules implemented (WKF Kumite Competition Rules 2026 Articles 12.1.1–12.1.4):
  * 1. Only one vote per judge (J1..J4) is counted per exchange (first signal wins within window).
- * 2. A minimum of 2 corner judges must agree on the same competitor (AKA or AO).
+ * 2. A minimum of 2 distinct corner judges must signal the same competitor (AKA or AO).
  * 3. If both AKA and AO reach >= 2 agreeing judges in the same exchange (Aiuchi),
  *    no automatic score is awarded and referee review is flagged.
- * 4. If agreeing judges for the winning competitor submit different values
- *    (e.g. Yuko + Waza-ari), the LOWER score is established (Article 8).
+ * 4. When more than half of that athlete's judges signal the same value (Article 12.1.4),
+ *    that value is suggested; otherwise the highest signalled value is suggested (Article 12.1.3).
  */
 export function evaluateWkfKumiteAgreement(
   submissions: readonly WkfJudgeSubmission[],
@@ -133,17 +236,21 @@ export function evaluateWkfKumiteAgreement(
   const winningVotes = akaQualified ? akaVotes : aoVotes;
   const values = winningVotes.map(v => v.value);
   const uniqueValues = new Set(values);
-  const minValue = Math.min(...values) as Value;
-  const usedLowerScoreRule = uniqueValues.size > 1;
+  const { value: resolvedValue, usedMajorityRule } = resolveWkfSideScoreSuggestion(values);
+  const finalValue = (resolvedValue ?? values[0]) as Value;
+  const usedLowerScoreRule = uniqueValues.size > 1 && usedMajorityRule;
 
   return {
     ruleVersion: WKF_RULE_VERSION,
     status: 'AWARDED',
     awardedColour: winningColour,
-    awardedValue: minValue,
-    reason: usedLowerScoreRule
-      ? `${winningVotes.length} judges agreed on ${winningColour} with differing values (${values.join(', ')}); established lower score ${minValue} per WKF rules.`
-      : `${winningVotes.length} judges agreed on ${winningColour} (${minValue} pt${minValue > 1 ? 's' : ''}).`,
+    awardedValue: finalValue,
+    reason:
+      uniqueValues.size > 1
+        ? usedMajorityRule
+          ? `${winningVotes.length} judges agreed on ${winningColour} with differing values (${values.join(', ')}); strict majority established ${finalValue} per WKF Article 12.1.4.`
+          : `${winningVotes.length} judges agreed on ${winningColour} with differing values (${values.join(', ')}); highest value ${finalValue} established per WKF Article 12.1.3.`
+        : `${winningVotes.length} judges agreed on ${winningColour} (${finalValue} pt${finalValue > 1 ? 's' : ''}).`,
     participatingJudges: winningVotes.map(v => v.judgeId),
     akaVotes,
     aoVotes,
