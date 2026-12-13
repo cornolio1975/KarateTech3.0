@@ -2074,7 +2074,13 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
   }
 
   return (
-    <div className="relative min-h-[100dvh] w-full overflow-y-auto bg-[#0b0b10] text-white flex flex-col">
+    <div className={
+      embeddedInOperator
+        ? 'relative h-full w-full overflow-hidden bg-[#0b0b10] text-white flex flex-col'
+        : isFullscreen
+          ? 'relative h-[100dvh] w-full overflow-hidden max-md:h-auto max-md:min-h-[100dvh] max-md:overflow-y-auto bg-[#0b0b10] text-white flex flex-col'
+          : 'relative h-[calc(100dvh-52px)] w-full overflow-hidden max-md:h-auto max-md:min-h-[100dvh] max-md:overflow-y-auto bg-[#0b0b10] text-white flex flex-col'
+    }>
       {/* Header */}
       <header className="bg-[#0b0b10] border-b border-white/5 px-4 py-1.5 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-3">
@@ -2320,7 +2326,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
             {/* Header & Fighter Name */}
             <div className="w-full flex flex-col items-center shrink-0">
               <div className="flex items-center justify-between w-full mb-1">
-                <span className="text-4xl lg:text-6xl font-black uppercase tracking-widest text-red-400">AKA</span>
+                <span className="text-3xl lg:text-5xl font-black uppercase tracking-widest text-red-400">AKA</span>
                 {senshuAka && (
                   <div className="flex items-center gap-1 bg-yellow-500 text-black text-xs font-black uppercase px-3 py-0.5 rounded-full border border-yellow-400 shadow-[0_0_12px_rgba(234,179,8,0.6)]">
                     <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg>
@@ -2402,7 +2408,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
                   <button
                     onClick={() => handleToggleSenshu('aka')}
                     disabled={bout.status === 'Completed'}
-                    className={`text-sm lg:text-lg font-black uppercase px-4 py-2 lg:py-3 rounded border transition cursor-pointer ${senshuAka
+                    className={`text-xs lg:text-base font-black uppercase px-3.5 py-1.5 lg:py-2 rounded border transition cursor-pointer ${senshuAka
                         ? 'bg-yellow-500 text-black border-yellow-400 shadow-[0_0_8px_rgba(234,179,8,0.4)]'
                         : 'bg-transparent text-white/40 border-white/15 hover:bg-white/5'
                       } disabled:opacity-25 disabled:cursor-not-allowed`}
@@ -2419,7 +2425,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
                         key={level}
                         onClick={() => handleTogglePenalty('aka', level)}
                         disabled={bout.status === 'Completed'}
-                        className={`flex items-center justify-center h-8 lg:h-12 rounded-lg font-din text-lg lg:text-2xl xl:text-3xl font-black transition-all border cursor-pointer active:scale-90 disabled:opacity-25 disabled:cursor-not-allowed ${isActive
+                        className={`flex items-center justify-center h-8 lg:h-10 rounded-lg font-din text-base lg:text-xl xl:text-2xl font-black transition-all border cursor-pointer active:scale-90 disabled:opacity-25 disabled:cursor-not-allowed ${isActive
                             ? 'bg-red-500 text-black border-red-400 shadow-[0_0_12px_rgba(239,68,68,0.5)]'
                             : 'bg-transparent text-white/30 border-white/15 hover:bg-white/5'
                           }`}
@@ -2492,7 +2498,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
                       <button
                         onClick={handleStopTimer}
                         disabled={bout.status === 'Completed'}
-                        className="w-full h-full py-3.5 lg:py-5 bg-red-600 hover:bg-red-500 text-white disabled:opacity-40 rounded-xl font-black text-[15px] sm:text-[17px] lg:text-[22px] uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 transition cursor-pointer shadow-lg shadow-red-950/40 border border-red-400/40"
+                        className="w-full h-full py-2.5 lg:py-3.5 bg-red-600 hover:bg-red-500 text-white disabled:opacity-40 rounded-xl font-black text-[15px] sm:text-[17px] lg:text-[20px] uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 transition cursor-pointer shadow-lg shadow-red-950/40 border border-red-400/40"
                       >
                         <Square className="h-5 w-5 lg:h-6 lg:w-6 fill-white" /> Stop Timer
                       </button>
@@ -2500,7 +2506,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
                       <button
                         onClick={handleStartTimer}
                         disabled={timeLeft === 0 || bout.status === 'Completed'}
-                        className="w-full h-full py-3.5 lg:py-5 bg-green-600 hover:bg-green-500 text-white disabled:opacity-40 rounded-xl font-black text-[15px] sm:text-[17px] lg:text-[22px] uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 transition cursor-pointer shadow-lg shadow-green-950/40 border border-green-400/40"
+                        className="w-full h-full py-2.5 lg:py-3.5 bg-green-600 hover:bg-green-500 text-white disabled:opacity-40 rounded-xl font-black text-[15px] sm:text-[17px] lg:text-[20px] uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 transition cursor-pointer shadow-lg shadow-green-950/40 border border-green-400/40"
                       >
                         <Play className="h-5 w-5 lg:h-6 lg:w-6 fill-white" /> Start Timer
                       </button>
@@ -2559,7 +2565,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
                         key={opt.val}
                         onClick={() => handleSetMatchDuration(opt.val)}
                         disabled={timerActive || bout.status === 'Completed'}
-                        className={`flex items-center justify-center rounded-lg border text-[12px] sm:text-[13px] lg:text-base font-black transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed min-h-[34px] ${
+                        className={`flex items-center justify-center rounded-lg border text-[12px] sm:text-[13px] lg:text-base font-black transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed min-h-[30px] ${
                           matchDuration === opt.val
                             ? 'bg-yellow-500 text-black border-yellow-400 shadow-[0_0_8px_rgba(234,179,8,0.4)]'
                             : 'bg-white/5 text-white/60 border-white/10 hover:bg-white/10 hover:text-white'
@@ -2583,7 +2589,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
             {/* Header & Fighter Name */}
             <div className="w-full flex flex-col items-center shrink-0">
               <div className="flex items-center justify-between w-full mb-1">
-                <span className="text-4xl lg:text-6xl font-black uppercase tracking-widest text-blue-400 ml-auto">AO</span>
+                <span className="text-3xl lg:text-5xl font-black uppercase tracking-widest text-blue-400 ml-auto">AO</span>
               </div>
 
               <div className="w-full text-center mt-0.5">
@@ -2660,7 +2666,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
                   <button
                     onClick={() => handleToggleSenshu('ao')}
                     disabled={bout.status === 'Completed'}
-                    className={`text-sm lg:text-lg font-black uppercase px-4 py-2 lg:py-3 rounded border transition cursor-pointer ${senshuAo
+                    className={`text-xs lg:text-base font-black uppercase px-3.5 py-1.5 lg:py-2 rounded border transition cursor-pointer ${senshuAo
                         ? 'bg-yellow-500 text-black border-yellow-400 shadow-[0_0_8px_rgba(234,179,8,0.4)]'
                         : 'bg-transparent text-white/40 border-white/15 hover:bg-white/5'
                       } disabled:opacity-25 disabled:cursor-not-allowed`}
@@ -2677,7 +2683,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
                         key={level}
                         onClick={() => handleTogglePenalty('ao', level)}
                         disabled={bout.status === 'Completed'}
-                        className={`flex items-center justify-center h-8 lg:h-12 rounded-lg font-din text-lg lg:text-2xl xl:text-3xl font-black transition-all border cursor-pointer active:scale-90 disabled:opacity-25 disabled:cursor-not-allowed ${isActive
+                        className={`flex items-center justify-center h-8 lg:h-10 rounded-lg font-din text-base lg:text-xl xl:text-2xl font-black transition-all border cursor-pointer active:scale-90 disabled:opacity-25 disabled:cursor-not-allowed ${isActive
                             ? 'bg-blue-500 text-black border-blue-400 shadow-[0_0_12px_rgba(59,130,246,0.5)]'
                             : 'bg-transparent text-white/30 border-white/15 hover:bg-white/5'
                           }`}
