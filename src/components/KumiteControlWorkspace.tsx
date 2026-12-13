@@ -1709,8 +1709,8 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
   const akaScoreShiftClass = '';
   const aoScoreShiftClass = '';
 
-  const akaScoreSizeClass = 'text-[120px] lg:text-[160px] xl:text-[180px]';
-  const aoScoreSizeClass = 'text-[120px] lg:text-[160px] xl:text-[180px]';
+  const akaScoreSizeClass = 'text-[clamp(4.25rem,17vh,10.5rem)]';
+  const aoScoreSizeClass = 'text-[clamp(4.25rem,17vh,10.5rem)]';
 
   const akaSummaryBoxClass = akaTwoDigitScore ? 'h-full px-2 py-2.5' : 'h-full px-2.5 py-2.5';
   const aoSummaryBoxClass = aoTwoDigitScore ? 'h-full px-2 py-2.5' : 'h-full px-2.5 py-2.5';
