@@ -1964,7 +1964,7 @@ export default function OperatorConsolePage() {
   if (!mounted) return null;
 
   return (
-    <div className="h-[100dvh] w-full operator-console-root flex flex-col overflow-hidden select-none relative" style={{ fontFamily: 'system-ui, sans-serif' }}>
+    <div className="h-[calc(100dvh-64px)] w-full operator-console-root flex flex-col overflow-hidden select-none relative" style={{ fontFamily: 'system-ui, sans-serif' }}>
       
       {/* ADMIN TAKEOVER OVERLAY */}
       {isLockedOutByAdmin && (
