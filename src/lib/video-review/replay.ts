@@ -2,7 +2,8 @@
 // individual MediaRecorder timeslices are not guaranteed to be.
 const ROTATION_MS = 8_000;
 const MAX_CLIP_MS = ROTATION_MS * 2 + 1_000;
-const MAX_RECORDING_BYTES = 16 * 1024 * 1024;
+const MAX_RECORDING_BYTES = 8 * 1024 * 1024;
+const BLOB_FINALIZE_TIMEOUT_MS = 3_000;
 const FORMATS = ['video/webm;codecs=vp8', 'video/mp4', 'video/webm'];
 
 type Recording = { recorder: MediaRecorder; startedAt: number; blob: Promise<Blob> };
@@ -13,23 +14,30 @@ export function createReviewBuffer(stream: MediaStream, onError: () => void) {
   const mimeType = FORMATS.find((format) => MediaRecorder.isTypeSupported(format));
 
   function start() {
-    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 5_000_000 });
+    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 1_800_000 });
     const chunks: Blob[] = [];
     const blob = new Promise<Blob>((resolve) => {
       let bytes = 0;
+      let settled = false;
+      const finish = (out: Blob) => {
+        if (settled) return;
+        settled = true;
+        chunks.length = 0;
+        resolve(out);
+      };
       recorder.ondataavailable = ({ data }) => {
+        if (settled) return;
         bytes += data.size;
         if (bytes > MAX_RECORDING_BYTES) {
-          chunks.length = 0;
-          resolve(new Blob());
+          finish(new Blob());
           if (!closed) onError();
         } else if (data.size) {
           chunks.push(data);
         }
       };
-      recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType }));
+      recorder.onstop = () => finish(new Blob(chunks, { type: recorder.mimeType || mimeType || 'video/webm' }));
       recorder.onerror = () => {
-        resolve(new Blob());
+        finish(new Blob());
         if (!closed) onError();
       };
     });
@@ -65,7 +73,10 @@ export function createReviewBuffer(stream: MediaStream, onError: () => void) {
       start();
       active.shift();
       stop(previous);
-      const blob = await previous.blob;
+      const blob = await Promise.race([
+        previous.blob,
+        new Promise<Blob>((resolve) => setTimeout(() => resolve(new Blob()), BLOB_FINALIZE_TIMEOUT_MS)),
+      ]);
       return blob.size ? { blob, startedAt: previous.startedAt, endedAt } : null;
     },
     close() {

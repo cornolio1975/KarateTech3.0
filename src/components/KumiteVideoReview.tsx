@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Video } from 'lucide-react';
 import { createReviewBuffer } from '@/lib/video-review/replay';
 import { formatReviewClock, getClipMarkers, motionFraction, ReviewMarker, shouldMarkMotion } from '@/lib/video-review/pilot';
@@ -104,7 +104,7 @@ export default function KumiteVideoReview({ boutLabel, akaName, aoName, finished
   );
 }
 
-function ReviewCamera({
+const ReviewCamera = memo(function ReviewCamera({
   timeLeft = 0, timerActive = false, enabled, markerVersion, visible, panelOpen, angle,
   claimDevice, releaseDevice,
 }: CameraProps) {
@@ -150,8 +150,13 @@ function ReviewCamera({
   useEffect(() => { clock.current = { timeLeft, timerActive }; }, [timeLeft, timerActive]);
 
   useEffect(() => {
-    if (!visible || !panelOpen) player.current?.pause();
-  }, [visible, panelOpen]);
+    if (!visible || !panelOpen) {
+      player.current?.pause();
+      live.current?.pause();
+    } else if (!clip && live.current?.srcObject) {
+      void live.current.play().catch(() => {});
+    }
+  }, [visible, panelOpen, clip]);
   useEffect(() => {
     markers.current = [];
   }, [markerVersion]);
@@ -192,7 +197,7 @@ function ReviewCamera({
     try {
       const media = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 }, ...(preferredDevice && { deviceId: { exact: preferredDevice } }) },
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, ...(preferredDevice && { deviceId: { exact: preferredDevice } }) },
       });
       if (current !== generation.current) {
         media.getTracks().forEach(track => track.stop());
@@ -240,7 +245,7 @@ function ReviewCamera({
   }
 
   useEffect(() => {
-    if (!enabled || !camera) return;
+    if (!enabled || !camera || !panelOpen || clip) return;
     const canvas = document.createElement('canvas');
     canvas.width = 128;
     canvas.height = 72;
@@ -272,9 +277,9 @@ function ReviewCamera({
         samples++;
       }
       previous = pixels;
-    }, 85);
+    }, 150);
     return () => window.clearInterval(interval);
-  }, [enabled, camera, markerVersion]);
+  }, [enabled, camera, markerVersion, panelOpen, clip]);
 
   async function capture() {
     if (!buffer.current || capturing) return;
@@ -300,9 +305,10 @@ function ReviewCamera({
 
   function step(direction: number) {
     const video = player.current;
-    if (!video || !video.seekable.length) return;
+    if (!video || video.readyState < 2 || !video.seekable.length) return;
     video.pause();
     const limit = video.seekable.end(video.seekable.length - 1);
+    if (!Number.isFinite(limit) || limit <= 0) return;
     video.currentTime = Math.max(0, Math.min(limit, video.currentTime + direction / (camera?.frameRate || 30)));
   }
 
@@ -355,4 +361,4 @@ function ReviewCamera({
       )}
     </section>
   );
-}
+});
