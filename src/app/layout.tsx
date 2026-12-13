@@ -3,7 +3,7 @@ import "./globals.css";
 import LayoutShell from "@/components/LayoutShell";
 
 export const metadata: Metadata = {
-  title: "Karate Tech",
+  title: "KarateTech 3.0",
   description: "SP SportData Solution - Professional Karate Tournament Management Platform",
 };
 

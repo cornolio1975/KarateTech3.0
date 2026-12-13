@@ -21,7 +21,7 @@ const MENU_ITEMS = [
   { name: 'Schedule', icon: CalendarDays, path: '/schedule' },
 
   { name: 'Bracket Console Hub', icon: MonitorPlay, path: '/bracket-hub', badge: 'Live' },
-  { name: 'Operator Console 2.0', icon: Zap, path: '/dashboard/operator', badge: 'NEW', isYellow: true },
+  { name: 'Operator Console 3.0', icon: Zap, path: '/dashboard/operator', badge: 'NEW', isYellow: true },
   { name: 'Kumite S-Board', icon: Zap, path: '/dashboard/scoreboard', badge: 'WKF', isYellow: true },
   { name: 'Kata S-Board', icon: Award, path: '/dashboard/kata-scoreboard', badge: 'WKF', isYellow: true },
   { name: 'Officials', icon: ShieldCheck, path: '/officials' },
@@ -100,7 +100,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
             <div style={{ fontFamily: "'Montserrat', sans-serif", fontWeight: 900, fontSize: '0.95rem', lineHeight: 1, letterSpacing: '0.01em' }}>
               <span style={{ color: '#b91c2e' }}>Karate</span>
               <span style={{ color: '#38bdf8' }}>Tech</span>
-              <span style={{ color: '#ffffff', marginLeft: '3px', fontSize: '0.85rem' }}>2.0</span>
+              <span style={{ color: '#ffffff', marginLeft: '3px', fontSize: '0.85rem' }}>3.0</span>
               <span style={{ color: '#94a3b8', fontSize: '0.62rem', marginLeft: '2px', verticalAlign: 'super' }}>©</span>
             </div>
             <div style={{ height: '1.5px', background: 'linear-gradient(90deg, #b91c2e 40%, #38bdf8 70%, transparent 100%)', marginTop: '3px', marginBottom: '3px', borderRadius: '1px' }} />

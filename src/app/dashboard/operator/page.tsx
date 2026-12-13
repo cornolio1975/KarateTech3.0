@@ -885,7 +885,7 @@ export default function OperatorConsolePage() {
       currentMatchId: bout.id,
       currentMatchCode: `R${bout.round_no}B${bout.bout_no}`,
       currentBoutNo: bout.bout_no,
-      currentScreenState: shouldBroadcastDisplay ? (isKumiteCategory(boutCat) ? 'Kumite Scoreboard' : 'Kata Scoreboard') : 'Operator Console 2.0',
+      currentScreenState: shouldBroadcastDisplay ? (isKumiteCategory(boutCat) ? 'Kumite Scoreboard' : 'Kata Scoreboard') : 'Operator Console 3.0',
       isAdminControlled: takeoverTatami === effectiveTatami
     });
 
@@ -1984,16 +1984,16 @@ export default function OperatorConsolePage() {
       <header className="flex items-center justify-between px-3 py-1.5 operator-panel border-b shrink-0 z-20">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2.5">
-              <img src={`${basePath}/karatetech-logo.png`} alt="KarateTech Logo" className="h-9 w-9 object-contain rounded-full border border-white/20 shadow-md shadow-black/50" />
-              <div>
-                <div style={{ fontFamily: "'Montserrat', sans-serif", fontWeight: 900, fontSize: '0.85rem', lineHeight: 1, letterSpacing: '0.01em' }}>
+            <div className="flex items-center gap-2.5 shrink-0">
+              <img src={`${basePath}/karatetech-logo.png`} alt="KarateTech Logo" className="h-9 w-9 object-contain rounded-full border border-white/20 shadow-md shadow-black/50 shrink-0" />
+              <div className="shrink-0">
+                <div className="whitespace-nowrap" style={{ fontFamily: "'Montserrat', sans-serif", fontWeight: 900, fontSize: '0.85rem', lineHeight: 1, letterSpacing: '0.01em' }}>
                   <span style={{ color: '#b91c2e' }}>Karate</span>
                   <span style={{ color: '#38bdf8' }}>Tech</span>
-                  <span style={{ color: '#ffffff', marginLeft: '3px', fontSize: '0.75rem' }}>2.0</span>
+                  <span style={{ color: '#ffffff', marginLeft: '3px', fontSize: '0.75rem' }}>3.0</span>
                   <span style={{ color: '#94a3b8', fontSize: '0.55rem', marginLeft: '2px', verticalAlign: 'super' }}>©</span>
                 </div>
-                <div className="text-[6.5px] text-white/40 font-bold uppercase tracking-[0.15em] mt-0.5 leading-none">
+                <div className="text-[6.5px] text-white/40 font-bold uppercase tracking-[0.15em] mt-0.5 leading-none whitespace-nowrap">
                   • PRECISION. SPEED. RESULTS. •
                 </div>
                 <div className="mt-1 flex items-center overflow-hidden">

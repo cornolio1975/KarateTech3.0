@@ -271,7 +271,7 @@ export function TournamentProvider({ children }: { children: React.ReactNode }) 
 
   const getScreenLabel = useCallback((path: string) => {
     if (!path) return 'Standby';
-    if (path.includes('/dashboard/operator')) return 'Operator Console 2.0';
+    if (path.includes('/dashboard/operator')) return 'Operator Console 3.0';
     if (path.includes('/dashboard/scoreboard')) return 'Kumite Scoreboard (Live Scoring)';
     if (path.includes('/dashboard/kata-scoreboard')) return 'Kata Scoreboard (Live Scoring)';
     if (path.includes('/dashboard/control')) return 'Kumite Control Panel';
@@ -308,7 +308,7 @@ export function TournamentProvider({ children }: { children: React.ReactNode }) 
         currentMatchId: null,
         currentMatchCode: null,
         currentBoutNo: null,
-        currentScreenState: 'Operator Console 2.0',
+        currentScreenState: 'Operator Console 3.0',
         isAdminControlled: false,
         ...(t1Tele || {})
       },
@@ -323,7 +323,7 @@ export function TournamentProvider({ children }: { children: React.ReactNode }) 
         currentMatchId: null,
         currentMatchCode: null,
         currentBoutNo: null,
-        currentScreenState: 'Operator Console 2.0',
+        currentScreenState: 'Operator Console 3.0',
         isAdminControlled: false,
         ...(t2Tele || {})
       }
@@ -357,7 +357,7 @@ export function TournamentProvider({ children }: { children: React.ReactNode }) 
         currentMatchId: (data.currentMatchId !== undefined ? data.currentMatchId : (prevEntry.currentMatchId || localTele?.currentMatchId || null)),
         currentMatchCode: (data.currentMatchCode !== undefined ? data.currentMatchCode : (prevEntry.currentMatchCode || localTele?.currentMatchCode || null)),
         currentBoutNo: (data.currentBoutNo !== undefined ? data.currentBoutNo : (prevEntry.currentBoutNo ?? localTele?.currentBoutNo ?? null)),
-        currentScreenState: data.currentScreenState || prevEntry.currentScreenState || localTele?.currentScreenState || 'Operator Console 2.0',
+        currentScreenState: data.currentScreenState || prevEntry.currentScreenState || localTele?.currentScreenState || 'Operator Console 3.0',
         isAdminControlled: (data.isAdminControlled !== undefined ? data.isAdminControlled : (prevEntry.isAdminControlled ?? localTele?.isAdminControlled ?? false)),
       };
 

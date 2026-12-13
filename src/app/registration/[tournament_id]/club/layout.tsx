@@ -74,7 +74,7 @@ export default function ClubConsoleLayout({ children }: { children: React.ReactN
               <div style={{ fontFamily: "'Montserrat', sans-serif", fontWeight: 900, fontSize: '0.95rem', lineHeight: 1, letterSpacing: '0.01em' }}>
                 <span style={{ color: '#b91c2e' }}>Karate</span>
                 <span style={{ color: '#38bdf8' }}>Tech</span>
-                <span style={{ color: '#ffffff', marginLeft: '3px', fontSize: '0.85rem' }}>2.0</span>
+                <span style={{ color: '#ffffff', marginLeft: '3px', fontSize: '0.85rem' }}>3.0</span>
                 <span style={{ color: '#94a3b8', fontSize: '0.62rem', marginLeft: '2px', verticalAlign: 'super' }}>©</span>
               </div>
               <div style={{ height: '1.5px', background: 'linear-gradient(90deg, #b91c2e 40%, #38bdf8 70%, transparent 100%)', marginTop: '3px', marginBottom: '3px', borderRadius: '1px' }} />

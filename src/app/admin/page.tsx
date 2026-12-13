@@ -464,7 +464,7 @@ export default function AdminDashboard() {
     }
     
     const telemetryScreenState = tele?.currentScreenState || localTele?.currentScreenState || (mostRecentData?.isDbPc ? null : mostRecentData?.currentScreenState);
-    const screenState = telemetryScreenState || (runningBout ? 'Kumite Scoreboard (Live)' : (loadedBout || upcomingCatBout) ? 'Operator Console 2.0 (Match Loaded)' : 'Operator Console 2.0');
+    const screenState = telemetryScreenState || (runningBout ? 'Kumite Scoreboard (Live)' : (loadedBout || upcomingCatBout) ? 'Operator Console 3.0 (Match Loaded)' : 'Operator Console 3.0');
 
     return {
       tNum,
