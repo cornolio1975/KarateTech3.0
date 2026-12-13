@@ -2077,7 +2077,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
     <div className={
       embeddedInOperator
         ? 'relative h-full w-full overflow-hidden bg-[#0b0b10] text-white flex flex-col'
-        : 'relative h-[calc(100dvh-56px)] w-full overflow-hidden max-md:h-auto max-md:min-h-[100dvh] max-md:overflow-y-auto bg-[#0b0b10] text-white flex flex-col'
+        : 'relative h-[calc(100dvh-64px)] w-full overflow-hidden max-md:h-auto max-md:min-h-[100dvh] max-md:overflow-y-auto bg-[#0b0b10] text-white flex flex-col'
     }>
       {/* Header */}
       <header className="bg-[#0b0b10] border-b border-white/5 px-4 py-1.5 flex items-center justify-between shrink-0">
