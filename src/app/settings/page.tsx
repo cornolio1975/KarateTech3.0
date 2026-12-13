@@ -34,6 +34,66 @@ export default function SettingsPage() {
   const [newTVenue, setNewTVenue] = useState('Dewan Serbaguna Puchong');
   const [newTCity, setNewTCity] = useState('Puchong, Selangor');
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [vrCameras, setVrCameras] = useState<Array<{ deviceId: string; label: string }>>([]);
+  const [vrRefreshing, setVrRefreshing] = useState(false);
+  const [vrCameraDeviceId, setVrCameraDeviceId] = useState('');
+  const [vrResolution, setVrResolution] = useState('1280x720');
+  const [vrFps, setVrFps] = useState(30);
+
+  const refreshVrCameraList = async (requestPermission = false) => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) {
+      setMessage({ type: 'error', text: 'Camera enumeration is not supported in this browser or requires HTTPS.' });
+      return;
+    }
+    setVrRefreshing(true);
+    try {
+      let devices = await navigator.mediaDevices.enumerateDevices();
+      let cams = devices.filter(device => device.kind === 'videoinput');
+      const needsPermission = cams.length === 0 || cams.every(d => !d.label && !d.deviceId);
+      if (requestPermission && needsPermission && navigator.mediaDevices.getUserMedia) {
+        const tempStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        tempStream.getTracks().forEach(t => t.stop());
+        devices = await navigator.mediaDevices.enumerateDevices();
+        cams = devices.filter(device => device.kind === 'videoinput');
+      }
+      const nextList = cams.map((device, idx) => ({
+        deviceId: device.deviceId || `camera-${idx + 1}`,
+        label: device.label || `Camera ${idx + 1}`,
+      }));
+      setVrCameras(nextList);
+      if (requestPermission) {
+        setMessage({
+          type: nextList.length ? 'success' : 'error',
+          text: nextList.length
+            ? `Detected ${nextList.length} camera device(s): ${nextList.map(c => c.label).join(', ')}`
+            : 'No webcam detected. Please connect a webcam before starting VR.',
+        });
+      }
+    } catch (err) {
+      if (requestPermission) {
+        setMessage({
+          type: 'error',
+          text: err instanceof DOMException && err.name === 'NotAllowedError'
+            ? 'Camera permission was denied. Allow camera access in your browser and retry.'
+            : 'Unable to refresh webcam list. Check camera connection and browser permissions.',
+        });
+      }
+    } finally {
+      setVrRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('kt_vr_settings') || '{}');
+      if (saved.cameraDeviceId) setVrCameraDeviceId(saved.cameraDeviceId);
+      if (saved.resolution) setVrResolution(saved.resolution);
+      if (saved.fps) setVrFps(Number(saved.fps) || 30);
+    } catch {
+      // ignore invalid storage
+    }
+    void refreshVrCameraList(false);
+  }, []);
 
   const isCoAdmin = userRole === 'Co-Admin';
 
@@ -563,46 +623,50 @@ export default function SettingsPage() {
             </h2>
             <button
               type="button"
-              onClick={async () => {
-                if (typeof navigator !== 'undefined' && navigator.mediaDevices?.enumerateDevices) {
-                  try {
-                    const devices = await navigator.mediaDevices.enumerateDevices();
-                    const cams = devices.filter(device => device.kind === 'videoinput');
-                    const nextIds = cams.map(device => ({ deviceId: device.deviceId || 'camera', label: device.label || 'Camera' }));
-                    setMessage({ type: 'success', text: nextIds.length ? `Detected ${nextIds.length} webcam device(s).` : 'No webcam detected. Please connect a webcam before starting VR.' });
-                  } catch {
-                    setMessage({ type: 'error', text: 'Unable to refresh webcam list.' });
-                  }
-                }
-              }}
-              className="px-3 py-1.5 border border-border rounded-lg text-[10px] font-bold uppercase tracking-wider hover:bg-secondary transition cursor-pointer"
+              disabled={vrRefreshing}
+              onClick={() => { void refreshVrCameraList(true); }}
+              className="px-3 py-1.5 border border-border rounded-lg text-[10px] font-bold uppercase tracking-wider hover:bg-secondary transition cursor-pointer disabled:opacity-50"
             >
-              Refresh Camera List
+              {vrRefreshing ? 'Refreshing…' : 'Refresh Camera List'}
             </button>
           </div>
 
           <div className="space-y-3">
             <label className="text-xs font-medium text-foreground block">Camera Device</label>
             <select
-              value={localStorage.getItem('kt_vr_settings') ? JSON.parse(localStorage.getItem('kt_vr_settings') || '{}')?.cameraDeviceId || '' : ''}
+              value={vrCameraDeviceId}
               onChange={(e) => {
-                const current = JSON.parse(localStorage.getItem('kt_vr_settings') || '{}');
-                localStorage.setItem('kt_vr_settings', JSON.stringify({ ...current, cameraDeviceId: e.target.value }));
-                window.location.reload();
+                const nextId = e.target.value;
+                setVrCameraDeviceId(nextId);
+                try {
+                  const current = JSON.parse(localStorage.getItem('kt_vr_settings') || '{}');
+                  localStorage.setItem('kt_vr_settings', JSON.stringify({ ...current, cameraDeviceId: nextId }));
+                } catch {}
               }}
               className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary"
             >
-              <option value="">Default camera</option>
-              <option value="camera-default">System default</option>
+              <option value="">System default</option>
+              {vrCameras.map((cam) => (
+                <option key={cam.deviceId} value={cam.deviceId}>
+                  {cam.label}
+                </option>
+              ))}
             </select>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-medium text-foreground block">Video Resolution</label>
                 <select
-                  value={'1280x720'}
+                  value={vrResolution}
                   className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary"
-                  onChange={() => undefined}
+                  onChange={(e) => {
+                    const nextRes = e.target.value;
+                    setVrResolution(nextRes);
+                    try {
+                      const current = JSON.parse(localStorage.getItem('kt_vr_settings') || '{}');
+                      localStorage.setItem('kt_vr_settings', JSON.stringify({ ...current, resolution: nextRes }));
+                    } catch {}
+                  }}
                 >
                   <option value="640x480">640×480</option>
                   <option value="1280x720">1280×720</option>
@@ -613,9 +677,16 @@ export default function SettingsPage() {
               <div>
                 <label className="text-xs font-medium text-foreground block">Frame Rate</label>
                 <select
-                  value={30}
+                  value={vrFps}
                   className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary"
-                  onChange={() => undefined}
+                  onChange={(e) => {
+                    const nextFps = Number(e.target.value) || 30;
+                    setVrFps(nextFps);
+                    try {
+                      const current = JSON.parse(localStorage.getItem('kt_vr_settings') || '{}');
+                      localStorage.setItem('kt_vr_settings', JSON.stringify({ ...current, fps: nextFps }));
+                    } catch {}
+                  }}
                 >
                   <option value={30}>30 FPS</option>
                   <option value={60}>60 FPS</option>
@@ -623,8 +694,10 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            <p className="text-[10px] text-muted-foreground">
-              No webcam detected. Please connect a webcam before starting VR.
+            <p className={`text-[10px] ${vrCameras.length > 0 ? 'text-emerald-400' : 'text-muted-foreground'}`}>
+              {vrCameras.length > 0
+                ? `Detected ${vrCameras.length} camera(s): ${vrCameras.map(c => c.label).join(', ')}`
+                : 'No webcam detected. Connect a camera and click Refresh Camera List to grant permission.'}
             </p>
           </div>
         </div>
