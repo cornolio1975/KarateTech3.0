@@ -10,6 +10,7 @@ import {
 } from '@/db/types';
 import { X, Save, FileText, CheckCircle2, History, CreditCard, Shield, BadgeAlert, Paperclip, Trash2, RefreshCw, Camera, UserSquare2 } from 'lucide-react';
 import PlayerPhotoModal from './PlayerPhotoModal';
+import KarateAvatar from './KarateAvatar';
 
 interface EditParticipantDrawerProps {
   participantId: string | null;
@@ -388,10 +389,12 @@ export default function EditParticipantDrawer({ participantId, onClose }: EditPa
                       className="w-24 h-32 rounded-xl bg-black/40 border-2 border-white/10 overflow-hidden flex items-center justify-center cursor-pointer group relative shadow-lg hover:border-white/30 transition-colors"
                       onClick={() => setIsPhotoModalOpen(true)}
                     >
-                      {participant?.photo_url
-                        ? <img src={participant.photo_url} alt={fullName} className="w-full h-full object-cover" />
-                        : <UserSquare2 className="h-12 w-12 text-white/10 group-hover:text-white/20 transition-colors" />
-                      }
+                      <KarateAvatar
+                        gender={gender}
+                        side="neutral"
+                        photoUrl={participant?.photo_url}
+                        name={fullName}
+                      />
                       <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                         <Camera className="h-6 w-6 text-white mb-1" />
                         <span className="text-[9px] font-black text-white uppercase tracking-widest">Change</span>

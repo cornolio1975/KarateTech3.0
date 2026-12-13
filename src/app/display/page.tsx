@@ -8,6 +8,7 @@ import { ShieldAlert, Zap, Award, Trophy, Volume2, Maximize2, Minimize2, Play, P
 import { useTournament, ConsoleTheme } from '@/context/TournamentContext';
 import { localStore } from '@/db/localStore';
 import WirelessJudgePopupModal from '@/components/WirelessJudgePopupModal';
+import KarateAvatar from '@/components/KarateAvatar';
 import {
   readJudgePanelState,
   WIRELESS_JUDGE_PANEL_STORAGE_KEY,
@@ -2676,11 +2677,12 @@ function SpectatorDisplayContent() {
               <div className="flex flex-col lg:flex-row items-center gap-6 my-auto">
                 {/* Photo Frame */}
                 <div className="w-40 h-52 lg:w-48 lg:h-64 rounded-2xl bg-black/60 border-2 border-red-400/80 shadow-[0_0_30px_rgba(239,68,68,0.3)] overflow-hidden flex items-center justify-center shrink-0">
-                  {aka?.photo_url ? (
-                    <img src={aka.photo_url} alt={aka.full_name} className="w-full h-full object-cover" />
-                  ) : (
-                    <UserSquare2 className="h-20 w-20 text-red-400/30" />
-                  )}
+                  <KarateAvatar
+                    gender={aka?.gender}
+                    side="aka"
+                    photoUrl={aka?.photo_url}
+                    name={aka?.full_name || akaName}
+                  />
                 </div>
 
                 {/* Name & Primary Badges */}
@@ -2757,11 +2759,12 @@ function SpectatorDisplayContent() {
               <div className="flex flex-col lg:flex-row-reverse items-center gap-6 my-auto">
                 {/* Photo Frame */}
                 <div className="w-40 h-52 lg:w-48 lg:h-64 rounded-2xl bg-black/60 border-2 border-blue-400/80 shadow-[0_0_30px_rgba(59,130,246,0.3)] overflow-hidden flex items-center justify-center shrink-0">
-                  {ao?.photo_url ? (
-                    <img src={ao.photo_url} alt={ao.full_name} className="w-full h-full object-cover" />
-                  ) : (
-                    <UserSquare2 className="h-20 w-20 text-blue-400/30" />
-                  )}
+                  <KarateAvatar
+                    gender={ao?.gender}
+                    side="ao"
+                    photoUrl={ao?.photo_url}
+                    name={ao?.full_name || aoName}
+                  />
                 </div>
 
                 {/* Name & Primary Badges */}

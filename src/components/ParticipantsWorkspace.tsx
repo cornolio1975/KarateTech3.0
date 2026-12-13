@@ -7,6 +7,7 @@ import { Participant, Club, Country, Category, Coach, Bout, isKataCategory, isKu
 import AddParticipantModal from '@/components/AddParticipantModal';
 import EditParticipantDrawer from '@/components/EditParticipantDrawer';
 import ImportModal from '@/components/ImportModal';
+import KarateAvatar from '@/components/KarateAvatar';
 import { buildParticipantCsv } from '@/utils/participantCsv';
 import { 
   Check, Eye, Trash2, Edit2, ArrowUpDown, ChevronLeft, 
@@ -1042,12 +1043,12 @@ export function ParticipantsContent({ isClubMode, clubId }: ParticipantsContentP
                           {/* First Name cell */}
                           <div className="flex items-center gap-2.5">
                             <div className="w-8 h-8 rounded-full overflow-hidden bg-primary/10 text-primary border border-border flex items-center justify-center font-bold uppercase shrink-0 text-[10px]">
-                              {p.photo_url ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img src={p.photo_url} alt="Profile" className="w-full h-full object-cover" />
-                              ) : (
-                                p.full_name.substring(0, 2)
-                              )}
+                              <KarateAvatar
+                                gender={p.gender}
+                                side="neutral"
+                                photoUrl={p.photo_url}
+                                name={p.full_name}
+                              />
                             </div>
                             <div>
                               <span className="font-bold text-foreground block">{splitName(p.full_name).firstName || p.full_name}</span>

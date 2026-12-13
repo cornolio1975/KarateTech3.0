@@ -30,6 +30,7 @@ import {
 import { KumiteScoreboardControl, ScoreboardRef } from '@/components/KumiteControlWorkspace';
 import WirelessClickersStatusBar from '@/components/WirelessClickersStatusBar';
 import AiCameraStatusBar from '@/components/AiCameraStatusBar';
+import KarateAvatar from '@/components/KarateAvatar';
 import { KataControlPanelContent } from '@/components/KataControlWorkspace';
 import { SportdataBracket } from '@/components/SportdataBracket';
 import KataListModal from '@/components/KataListModal';
@@ -2897,9 +2898,12 @@ export default function OperatorConsolePage() {
                 <div className="flex flex-col items-center gap-1 shrink-0">
                   <span className="text-[7.5px] font-black text-red-300 bg-red-900/60 border border-red-700/50 px-1.5 py-0.5 rounded leading-none">AKA</span>
                   <div className="w-10 h-13 rounded-lg bg-white/5 border border-white/10 overflow-hidden flex items-center justify-center shadow-inner">
-                    {akaFighter?.photo_url
-                      ? <img src={akaFighter.photo_url} alt={akaFighter.full_name} className="w-full h-full object-cover" />
-                      : <UserSquare2 className="h-5 w-5 text-red-300/40" />}
+                    <KarateAvatar
+                      gender={akaFighter?.gender}
+                      side="aka"
+                      photoUrl={akaFighter?.photo_url}
+                      name={akaFighter?.full_name}
+                    />
                   </div>
                 </div>
 
@@ -2931,9 +2935,12 @@ export default function OperatorConsolePage() {
                 <div className="flex flex-col items-center gap-1 shrink-0">
                   <span className="text-[7.5px] font-black text-blue-300 bg-blue-900/60 border border-blue-700/50 px-1.5 py-0.5 rounded leading-none">AO</span>
                   <div className="w-10 h-13 rounded-lg bg-white/5 border border-white/10 overflow-hidden flex items-center justify-center shadow-inner">
-                    {aoFighter?.photo_url
-                      ? <img src={aoFighter.photo_url} alt={aoFighter.full_name} className="w-full h-full object-cover" />
-                      : <UserSquare2 className="h-5 w-5 text-blue-300/40" />}
+                    <KarateAvatar
+                      gender={aoFighter?.gender}
+                      side="ao"
+                      photoUrl={aoFighter?.photo_url}
+                      name={aoFighter?.full_name}
+                    />
                   </div>
                 </div>
 
@@ -3413,9 +3420,12 @@ export default function OperatorConsolePage() {
                   onClick={() => setPhotoModalParticipant(selectedProfileModal.participant)}
                   title="Click to change photo"
                 >
-                  {selectedProfileModal.participant.photo_url
-                    ? <img src={selectedProfileModal.participant.photo_url} alt={selectedProfileModal.participant.full_name} className="w-full h-full object-cover" />
-                    : <UserSquare2 className="h-10 w-10 text-white/20" />}
+                  <KarateAvatar
+                    gender={selectedProfileModal.participant.gender}
+                    side={selectedProfileModal.corner === 'AKA' ? 'aka' : 'ao'}
+                    photoUrl={selectedProfileModal.participant.photo_url}
+                    name={selectedProfileModal.participant.full_name}
+                  />
                   <div className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                     <Camera className="h-5 w-5 text-white" />
                   </div>
