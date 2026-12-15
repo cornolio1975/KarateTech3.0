@@ -2174,7 +2174,7 @@ export default function OperatorConsolePage() {
           <button
             type="button"
             onClick={() => {
-              const targetUrl = activeBout ? `${basePath}/display?boutId=${encodeURIComponent(activeBout.id)}` : `${basePath}/display`;
+              const targetUrl = activeBout ? `${basePath}/display/?boutId=${encodeURIComponent(activeBout.id)}` : `${basePath}/display/`;
               setExpandModal({ open: true, terminal: 'REFEREE SCREEN', targetUrl });
               addLog('SYSTEM', 'Top Bar: Referee Screen modal opened');
             }}
@@ -3058,7 +3058,7 @@ export default function OperatorConsolePage() {
             <div className="space-y-3 pt-2">
               <button
                 onClick={() => {
-                  window.open(expandModal.targetUrl, 'KarateTech_RefereeScreen', 'width=1280,height=720,menubar=no,toolbar=no,location=no,status=no');
+                  window.open(expandModal.targetUrl, 'KarateTech_RefereeScreen', 'noopener,width=1280,height=720,menubar=no,toolbar=no,location=no,status=no');
                   setExpandModal(null);
                   addLog('SYSTEM', 'Referee Screen launched in Clean Window');
                 }}
@@ -3076,7 +3076,7 @@ export default function OperatorConsolePage() {
 
               <button
                 onClick={() => {
-                  window.open(expandModal.targetUrl, '_blank');
+                  window.open(expandModal.targetUrl, '_blank', 'noopener');
                   setExpandModal(null);
                   addLog('SYSTEM', 'Referee Screen opened in New Tab');
                 }}

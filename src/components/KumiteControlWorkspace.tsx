@@ -414,32 +414,26 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
     if (typeof window === 'undefined') return;
     const activeTournamentId = localStorage.getItem('ts_active_tournament_id');
     const tournamentParam = activeTournamentId ? `&tournament=${encodeURIComponent(activeTournamentId)}` : '';
-    const specUrl = `${window.location.origin}${basePath}/display?boutId=${boutId}&liveOnly=true${tournamentParam}`;
-    let specWindow: Window | null = null;
+    const specUrl = `${window.location.origin}${basePath}/display/?boutId=${boutId}&liveOnly=true${tournamentParam}`;
     
     if (mode === 'same-page') {
       window.location.href = specUrl;
       return;
     }
     
-    if (mode === 'default') {
-      specWindow = window.open(specUrl, 'KarateTechSpectator');
-    } else if (mode === 'new-tab') {
-      specWindow = window.open(specUrl, '_blank');
-    } else if (mode === 'new-window') {
-      specWindow = window.open(specUrl, '_blank', 'width=1200,height=800,menubar=no,status=no');
-    }
-    
+    const features =
+      mode === 'new-window'
+        ? 'noopener,width=1200,height=800,menubar=no,status=no'
+        : 'noopener';
+    const target = mode === 'default' ? 'KarateTechSpectator' : '_blank';
+    const specWindow = window.open(specUrl, target, features);
     spectatorWindowRef.current = specWindow;
-    
-    if (!specWindow || specWindow.closed || typeof specWindow.closed === 'undefined') {
-      setPopupBlocked(true);
-    } else {
-      setPopupBlocked(false);
+    setPopupBlocked(false);
+    if (specWindow) {
       try {
         specWindow.focus();
-      } catch (e) {
-        console.warn('Could not focus spectator window:', e);
+      } catch {
+        // ignore focus errors
       }
     }
   }, [boutId]);
