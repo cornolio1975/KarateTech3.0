@@ -2,12 +2,11 @@
 
 import React, { useState, useEffect } from 'react';
 import { Video, List, Activity, CheckSquare, History, Settings, PlayCircle } from 'lucide-react';
-import { useTournament } from '@/context/TournamentContext';
+import { buildAiVideoConsoleUrl } from '@/lib/aiVideoConsoleUrl';
 import PageHeader from '@/components/PageHeader';
 import { PageTabBar } from '@/components/ActionMenu';
 
 export default function VideoReviewPage() {
-  const { tournamentName } = useTournament();
   const [mounted, setMounted] = useState(false);
   const [activeTab, setActiveTab] = useState('pending');
   const [tatamiId, setTatamiId] = useState<string>('1');
@@ -17,6 +16,8 @@ export default function VideoReviewPage() {
   }, []);
 
   if (!mounted) return null;
+
+  const reviewUrl = buildAiVideoConsoleUrl();
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -32,6 +33,20 @@ export default function VideoReviewPage() {
         ]}
         icon={<Video className="h-6 w-6" />}
       />
+
+      {reviewUrl && (
+        <div className="px-6 pb-4">
+          <a
+            href={reviewUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground"
+          >
+            <Video className="h-4 w-4" aria-hidden="true" />
+            Open AI Video Console
+          </a>
+        </div>
+      )}
 
       <PageTabBar
         tabs={[
