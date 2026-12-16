@@ -10,6 +10,7 @@ import {
   ChevronLeft, Volume2, VolumeX, RefreshCw, Undo, Save, Check, Award as MedalIcon, Tv, Maximize2, Minimize2, List, MonitorPlay, ExternalLink, LayoutDashboard, ArrowRight, Trophy
 } from 'lucide-react';
 import { useTournament } from '@/context/TournamentContext';
+import { buildAiVideoConsoleUrl } from '@/lib/aiVideoConsoleUrl';
 import KumiteVideoReview from '@/components/KumiteVideoReview';
 import WirelessClickersStatusBar from '@/components/WirelessClickersStatusBar';
 import WirelessJudgePopupModal, { type JudgeBoxSignal, type WirelessAgreementSummary } from '@/components/WirelessJudgePopupModal';
@@ -2046,6 +2047,14 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
     setIsSpectatorModalOpen(true);
   };
 
+  const reviewUrl = canReview && bout && buildAiVideoConsoleUrl({
+    tournament: activeTournamentId,
+    tatami: takeoverTatami ?? tatamiId ??
+      (userEmail === 'tatami_2@spsportdatasolution.org' ? 2 :
+        userEmail === 'tatami_1@spsportdatasolution.org' ? 1 : (bout.tatami === 'Tatami 2' ? 2 : 1)),
+    bout: bout.id,
+  });
+
   if (!mounted || loading) {
     return (
       <div className="min-h-screen bg-[#0b0b10] flex items-center justify-center">
@@ -2705,6 +2714,18 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
         </div>
 
         <div className="flex gap-1.5 items-center ml-auto flex-wrap justify-end">
+          {reviewUrl && !isLockedByOther && (
+            <a
+              href={reviewUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex min-h-9 items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 text-[10px] font-black uppercase tracking-wider text-sky-300 hover:bg-sky-500/20"
+            >
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              AI Video Console
+            </a>
+          )}
+
           {/* Standby / Idle Screen Toggle: 1st click = display Standby, 2nd click = back action */}
           <button
             onClick={handleToggleStandby}
