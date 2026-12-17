@@ -420,6 +420,7 @@ export default function ImportModal({ isOpen, onClose }: ImportModalProps) {
         if (!clubId) {
           const newClub = await db.clubs.add({ name: row.club_name, city: 'Unknown' });
           clubId = newClub.id;
+          clubs.push(newClub);
         }
 
         // 3. Create Participant

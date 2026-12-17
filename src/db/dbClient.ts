@@ -244,25 +244,52 @@ export const dbOriginal = {
     },
     add: async (club: Omit<Club, 'id'>): Promise<Club> => {
       if (supabase) {
-        const { data, error } = await supabase.from('clubs').insert([club]).select().single();
-        if (error) throw new Error(describeError(error));
-        return data;
+        try {
+          const { data, error } = await supabase.from('clubs').insert([club]).select().single();
+          if (error) throw new Error(describeError(error));
+          return data;
+        } catch (e: unknown) {
+          const msg = describeError(e);
+          if (/schema cache|PGRST205|does not exist/i.test(msg)) {
+            console.warn('Supabase clubs table unavailable, falling back to mockStore:', msg);
+          } else {
+            throw e instanceof Error ? e : new Error(msg);
+          }
+        }
       }
       return mockStore.clubs.add(club);
     },
     update: async (id: string, updates: Partial<Club>): Promise<Club> => {
       if (supabase) {
-        const { data, error } = await supabase.from('clubs').update(updates).eq('id', id).select().single();
-        if (error) throw new Error(describeError(error));
-        return data;
+        try {
+          const { data, error } = await supabase.from('clubs').update(updates).eq('id', id).select().single();
+          if (error) throw new Error(describeError(error));
+          return data;
+        } catch (e: unknown) {
+          const msg = describeError(e);
+          if (/schema cache|PGRST205|does not exist/i.test(msg)) {
+            console.warn('Supabase clubs table unavailable, falling back to mockStore:', msg);
+          } else {
+            throw e instanceof Error ? e : new Error(msg);
+          }
+        }
       }
       return mockStore.clubs.update(id, updates);
     },
     delete: async (id: string): Promise<void> => {
       if (supabase) {
-        const { error } = await supabase.from('clubs').delete().eq('id', id);
-        if (error) throw new Error(describeError(error));
-        return;
+        try {
+          const { error } = await supabase.from('clubs').delete().eq('id', id);
+          if (error) throw new Error(describeError(error));
+          return;
+        } catch (e: unknown) {
+          const msg = describeError(e);
+          if (/schema cache|PGRST205|does not exist/i.test(msg)) {
+            console.warn('Supabase clubs table unavailable, falling back to mockStore:', msg);
+          } else {
+            throw e instanceof Error ? e : new Error(msg);
+          }
+        }
       }
       return mockStore.clubs.delete(id);
     }
