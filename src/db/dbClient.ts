@@ -205,9 +205,13 @@ export const dbOriginal = {
   countries: {
     list: async (): Promise<Country[]> => {
       if (supabase) {
-        const { data, error } = await supabase.from('countries').select('*');
-        if (error) throw new Error(describeError(error));
-        return data || [];
+        try {
+          const { data, error } = await supabase.from('countries').select('*');
+          if (error) throw new Error(describeError(error));
+          return data || [];
+        } catch (e: unknown) {
+          console.warn('Supabase countries list error, falling back to mockStore:', describeError(e));
+        }
       }
       return mockStore.countries.list();
     }
@@ -299,17 +303,30 @@ export const dbOriginal = {
   coaches: {
     list: async (): Promise<Coach[]> => {
       if (supabase) {
-        const { data, error } = await supabase.from('coaches').select('*').order('name');
-        if (error) throw new Error(describeError(error));
-        return data || [];
+        try {
+          const { data, error } = await supabase.from('coaches').select('*').order('name');
+          if (error) throw new Error(describeError(error));
+          return data || [];
+        } catch (e: unknown) {
+          console.warn('Supabase coaches list error, falling back to mockStore:', describeError(e));
+        }
       }
       return mockStore.coaches.list();
     },
     add: async (coach: Omit<Coach, 'id'>): Promise<Coach> => {
       if (supabase) {
-        const { data, error } = await supabase.from('coaches').insert([coach]).select().single();
-        if (error) throw new Error(describeError(error));
-        return data;
+        try {
+          const { data, error } = await supabase.from('coaches').insert([coach]).select().single();
+          if (error) throw new Error(describeError(error));
+          return data;
+        } catch (e: unknown) {
+          const msg = describeError(e);
+          if (/schema cache|PGRST205|does not exist/i.test(msg)) {
+            console.warn('Supabase coaches table unavailable, falling back to mockStore:', msg);
+          } else {
+            throw e instanceof Error ? e : new Error(msg);
+          }
+        }
       }
       return mockStore.coaches.add(coach);
     }
