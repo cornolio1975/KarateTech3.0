@@ -2,7 +2,14 @@
 
 import { memo, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Video } from 'lucide-react';
-import { createReviewBuffer } from '@/lib/video-review/replay';
+import {
+  createDiskReviewBuffer,
+  DiskDirectoryHandleLike,
+  isDiskDirectoryPickerSupported,
+  pickWritableDirectory,
+  verifyDirectoryWritable,
+} from '@/lib/video-review/diskReplay';
+import { useKumiteVideoReviewAccess } from '@/lib/video-review/access';
 import { formatReviewClock, getClipMarkers, motionFraction, ReviewMarker, shouldMarkMotion } from '@/lib/video-review/pilot';
 
 const button = 'rounded-md border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-semibold hover:bg-white/10 disabled:opacity-40';
@@ -15,12 +22,14 @@ type Props = {
   finished?: boolean;
 };
 type CameraAngle = { id: number; label: string };
-type CameraProps = Pick<Props, 'timeLeft' | 'timerActive'> & {
+type CameraProps = Pick<Props, 'timeLeft' | 'timerActive' | 'boutLabel'> & {
   enabled: boolean;
   markerVersion: number;
   visible: boolean;
   panelOpen: boolean;
   angle: CameraAngle;
+  directoryHandle: DiskDirectoryHandleLike | null;
+  pickerSupported: boolean;
   claimDevice: (angleId: number, deviceId: string) => boolean;
   releaseDevice: (angleId: number) => void;
 };
@@ -29,6 +38,10 @@ export default function KumiteVideoReview({ boutLabel, akaName, aoName, finished
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const selectedDevices = useRef(new Map<number, string>());
+  const { canConfigure } = useKumiteVideoReviewAccess();
+  const pickerSupported = isDiskDirectoryPickerSupported();
+  const [directoryHandle, setDirectoryHandle] = useState<DiskDirectoryHandleLike | null>(null);
+  const [folderError, setFolderError] = useState('');
   const [open, setOpen] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [markerVersion, setMarkerVersion] = useState(0);
@@ -37,6 +50,17 @@ export default function KumiteVideoReview({ boutLabel, akaName, aoName, finished
   const [angles, setAngles] = useState<CameraAngle[]>([
     { id: 0, label: 'Overview' }, { id: 1, label: 'AKA' }, { id: 2, label: 'AO' },
   ]);
+
+  async function handleChooseFolder() {
+    setFolderError('');
+    try {
+      const handle = await pickWritableDirectory();
+      setDirectoryHandle(handle);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      setFolderError(err instanceof Error ? err.message : 'Could not select a writable save folder.');
+    }
+  }
 
   const claimDevice = useCallback((id: number, deviceId: string) => {
     for (const [otherId, otherDevice] of selectedDevices.current) {
@@ -73,9 +97,37 @@ export default function KumiteVideoReview({ boutLabel, akaName, aoName, finished
           </div>
           <button type="button" className={button} onClick={() => dialog.current?.close()}>Close</button>
         </div>
-        <p className="my-3 text-sm text-gray-300">
-          Video stays in memory on this PC. Cameras keep recording when you close the panel. Use Stop camera on each angle to release it.
-        </p>
+        <div className="my-3 rounded-lg border border-white/15 bg-white/5 p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs">
+              <span className="text-gray-400">Save Folder: </span>
+              {directoryHandle ? (
+                <span className="font-semibold text-emerald-300">{directoryHandle.name} (Writable)</span>
+              ) : (
+                <span className="font-semibold text-amber-300">Not selected — choose a folder before starting camera</span>
+              )}
+            </div>
+            {canConfigure && pickerSupported && (
+              <button type="button" className={button} onClick={() => { void handleChooseFolder(); }}>
+                {directoryHandle ? 'Change Save Folder' : 'Choose Save Folder'}
+              </button>
+            )}
+          </div>
+          {!pickerSupported && (
+            <p className="text-xs text-amber-300">
+              Local disk recording requires desktop Chrome or Edge over HTTPS or localhost. Camera recording is disabled in this browser.
+            </p>
+          )}
+          {pickerSupported && !directoryHandle && !canConfigure && (
+            <p className="text-xs text-amber-300">
+              An Admin or Superadmin must select a save folder on this PC or external drive before camera recording can start.
+            </p>
+          )}
+          {folderError && <p role="alert" className="text-xs text-amber-300">{folderError}</p>}
+          <p className="text-xs text-gray-300">
+            Footage streams directly to the selected local folder in short chunks (never uploaded or kept in RAM). Cameras keep recording when you close the panel; use Stop camera on each angle to release it.
+          </p>
+        </div>
         <div className="mb-3 flex flex-wrap items-center gap-2" aria-label="Camera angles">
           {angles.map(angle => (
             <button key={angle.id} type="button" aria-pressed={angle.id === angleId} onClick={() => setAngleId(angle.id)}
@@ -94,8 +146,9 @@ export default function KumiteVideoReview({ boutLabel, akaName, aoName, finished
         </button>
         {athlete && <p className="mb-2 text-sm text-gray-300">{selectedAngle?.label} · {athlete}</p>}
         {angles.map(angle => (
-          <ReviewCamera key={`${cameraSession}:${angle.id}`} {...clock} angle={angle} visible={angle.id === angleId} panelOpen={open}
+          <ReviewCamera key={`${cameraSession}:${angle.id}`} {...clock} boutLabel={boutLabel} angle={angle} visible={angle.id === angleId} panelOpen={open}
             enabled={enabled && !finished} markerVersion={markerVersion}
+            directoryHandle={directoryHandle} pickerSupported={pickerSupported}
             claimDevice={claimDevice} releaseDevice={releaseDevice} />
         ))}
         <p className="mt-3 text-xs text-gray-300">AI Vote marks visible motion for replay. The operator chooses the camera angle and reviews the footage.</p>
@@ -105,13 +158,13 @@ export default function KumiteVideoReview({ boutLabel, akaName, aoName, finished
 }
 
 const ReviewCamera = memo(function ReviewCamera({
-  timeLeft = 0, timerActive = false, enabled, markerVersion, visible, panelOpen, angle,
-  claimDevice, releaseDevice,
+  timeLeft = 0, timerActive = false, boutLabel, enabled, markerVersion, visible, panelOpen, angle,
+  directoryHandle, pickerSupported, claimDevice, releaseDevice,
 }: CameraProps) {
   const live = useRef<HTMLVideoElement>(null);
   const player = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
-  const buffer = useRef<ReturnType<typeof createReviewBuffer> | null>(null);
+  const buffer = useRef<ReturnType<typeof createDiskReviewBuffer> | null>(null);
   const clipUrl = useRef('');
   const generation = useRef(0);
   const clock = useRef({ timeLeft, timerActive });
@@ -130,12 +183,12 @@ const ReviewCamera = memo(function ReviewCamera({
   const [camera, setCamera] = useState<MediaTrackSettings | null>(null);
   const [starting, setStarting] = useState(false);
   const [capturing, setCapturing] = useState(false);
-  const [clip, setClip] = useState<{ url: string; markerVersion: number; markers: ReturnType<typeof getClipMarkers> } | null>(null);
+  const [clip, setClip] = useState<{ url: string; filename: string; markerVersion: number; markers: ReturnType<typeof getClipMarkers> } | null>(null);
   const [error, setError] = useState('');
 
   const dispose = useCallback(() => {
     generation.current++;
-    buffer.current?.close();
+    void buffer.current?.close();
     buffer.current = null;
     stream.current?.getTracks().forEach(track => track.stop());
     stream.current = null;
@@ -188,8 +241,17 @@ const ReviewCamera = memo(function ReviewCamera({
   async function startCamera() {
     stopCamera();
     setError('');
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setError('Camera replay needs HTTPS or localhost and a browser with camera recording support.');
+    if (!pickerSupported || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setError('Local disk recording requires desktop Chrome or Edge over HTTPS or localhost with camera recording support.');
+      return;
+    }
+    if (!directoryHandle) {
+      setError('Select a writable Save Folder before starting camera recording.');
+      return;
+    }
+    const writable = await verifyDirectoryWritable(directoryHandle, false);
+    if (!writable) {
+      setError('Save folder write permission is no longer valid. Choose Save Folder again before starting.');
       return;
     }
     const current = generation.current;
@@ -213,16 +275,22 @@ const ReviewCamera = memo(function ReviewCamera({
         setError('This camera is already recording on another angle. Select a different camera.');
         return;
       }
-      const interrupted = () => {
+      const interrupted = (message = 'The camera stopped. Reconnect it and start the camera again. Match scoring is unaffected.') => {
         if (current !== generation.current) return;
         stopCamera();
-        setError('The camera stopped. Reconnect it and start the camera again. Match scoring is unaffected.');
+        setError(message);
       };
-      track.addEventListener('ended', interrupted, { once: true });
+      track.addEventListener('ended', () => interrupted(), { once: true });
       live.current.srcObject = media;
       await live.current.play();
       if (current !== generation.current) return;
-      buffer.current = createReviewBuffer(media, interrupted);
+      buffer.current = createDiskReviewBuffer({
+        stream: media,
+        directoryHandle,
+        cameraLabel: angle.label,
+        boutLabel,
+        onError: interrupted,
+      });
       setCamera(settings);
       setDeviceId(activeDeviceId);
       try {
@@ -294,8 +362,13 @@ const ReviewCamera = memo(function ReviewCamera({
         return;
       }
       if (clipUrl.current) URL.revokeObjectURL(clipUrl.current);
-      clipUrl.current = URL.createObjectURL(result.blob);
-      setClip({ url: clipUrl.current, markerVersion, markers: getClipMarkers(markers.current, result.startedAt, result.endedAt) });
+      clipUrl.current = URL.createObjectURL(result.file);
+      setClip({
+        url: clipUrl.current,
+        filename: result.filename,
+        markerVersion,
+        markers: getClipMarkers(markers.current, result.startedAt, result.endedAt),
+      });
     } catch {
       if (generation.current === current) setError('Could not capture a replay. Stop and restart the camera, then retry.');
     } finally {
@@ -327,7 +400,7 @@ const ReviewCamera = memo(function ReviewCamera({
         </label>
         {camera
           ? <button type="button" className={button} onClick={stopCamera}>Stop camera</button>
-          : <button type="button" className={button} onClick={startCamera} disabled={starting}>{starting ? 'Connecting…' : 'Start camera'}</button>}
+          : <button type="button" className={button} onClick={startCamera} disabled={starting || !directoryHandle || !pickerSupported}>{starting ? 'Connecting…' : 'Start camera'}</button>}
         <button type="button" className={button} disabled={!camera || capturing} onClick={capture}>
           {capturing ? 'Preparing replay…' : 'Replay recent action'}
         </button>
@@ -340,6 +413,7 @@ const ReviewCamera = memo(function ReviewCamera({
         <div className="mt-3 space-y-2">
           <video key={clip.url} ref={player} src={clip.url} controls playsInline muted aria-label="Bout replay"
             className="max-h-[42vh] w-full rounded bg-black" />
+          <p className="text-xs text-emerald-300">Saved replay: {clip.filename}</p>
           <div className="flex flex-wrap items-center gap-1.5">
             <button type="button" className={button} onClick={() => step(-1)}>Previous frame</button>
             <button type="button" className={button} onClick={() => step(1)}>Next frame</button>
