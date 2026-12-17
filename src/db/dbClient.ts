@@ -599,8 +599,13 @@ export const dbOriginal = {
             const added = await refreshScmsIntake(snapshot, supabase, syncedAtById);
             if (added) await localStore.cacheTournament(snapshot);
           } catch (error) {
-            console.warn(describeError(error));
-            throw error;
+            const msg = describeError(error);
+            if (/schema cache|PGRST205|does not exist/i.test(msg)) {
+              console.warn('SCMS intake table unavailable, using local tournament snapshot:', msg);
+            } else {
+              console.warn(msg);
+              throw error;
+            }
           }
         }
         return mockStore.participants.list();
