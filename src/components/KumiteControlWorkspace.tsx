@@ -2205,9 +2205,16 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
               </p>
               
               <div className="space-y-3">
-                <button
+                <a
+                  href={(() => {
+                    const activeTournamentId = typeof window !== 'undefined' ? localStorage.getItem('ts_active_tournament_id') : null;
+                    const tournamentParam = activeTournamentId ? `&tournament=${encodeURIComponent(activeTournamentId)}` : '';
+                    return `${basePath}/display/?boutId=${boutId}&liveOnly=true${tournamentParam}`;
+                  })()}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   onClick={() => {
-                    openSpectatorWindow('new-tab');
+                    setPopupBlocked(false);
                     setIsSpectatorModalOpen(false);
                   }}
                   className="w-full flex items-center justify-between p-4 bg-white/5 hover:bg-cyan-500/10 border border-white/5 hover:border-cyan-500/30 rounded-xl transition cursor-pointer group"
@@ -2220,7 +2227,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
                     </div>
                   </div>
                   <ArrowRight className="h-4 w-4 text-slate-500 group-hover:text-cyan-400" />
-                </button>
+                </a>
 
                 <button
                   onClick={() => {

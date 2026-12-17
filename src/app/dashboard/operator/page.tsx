@@ -3074,9 +3074,11 @@ export default function OperatorConsolePage() {
                 <ArrowRight className="h-4 w-4 text-cyan-400 shrink-0" />
               </button>
 
-              <button
+              <a
+                href={expandModal.targetUrl}
+                target="_blank"
+                rel="noopener noreferrer"
                 onClick={() => {
-                  window.open(expandModal.targetUrl, '_blank', 'noopener');
                   setExpandModal(null);
                   addLog('SYSTEM', 'Referee Screen opened in New Tab');
                 }}
@@ -3090,7 +3092,7 @@ export default function OperatorConsolePage() {
                   </div>
                 </div>
                 <ArrowRight className="h-4 w-4 text-slate-500 group-hover:text-cyan-400 shrink-0" />
-              </button>
+              </a>
             </div>
 
             <div className="bg-white/5 border border-white/10 rounded-lg p-2 text-[9px] font-mono text-white/40 truncate text-center">

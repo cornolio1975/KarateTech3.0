@@ -868,7 +868,7 @@ export function TournamentProvider({ children }: { children: React.ReactNode }) 
               const activeId = localStorage.getItem('ts_active_tournament_id');
               const activeTournament = activeId ? data.find((t: any) => t.id === activeId) : null;
               // Only fall back to featured if no explicit selection
-              const featured = activeTournament || data.find((t: any) => t.featured && !t.deleted_at) || data.find((t: any) => !t.deleted_at);
+              const featured = activeTournament || (!activeId ? (data.find((t: any) => t.featured && !t.deleted_at) || data.find((t: any) => !t.deleted_at)) : null);
               if (featured) {
                 // Only set activeTournamentId if not already set from localStorage
                 if (!activeId) {
