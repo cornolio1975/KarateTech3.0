@@ -5,9 +5,9 @@ import { basePath } from '@/db/dbClient';
 import type { KumiteScoreAvatar } from '@/lib/kumiteScoreAvatar';
 
 export const KUMITE_SCORE_ANIMATIONS = [
-  { points: 1, label: 'Yuko', key: 'yuko', durationMs: 1500 },
-  { points: 2, label: 'Waza-ari', key: 'wazaari', durationMs: 2000 },
-  { points: 3, label: 'Ippon', key: 'ippon', durationMs: 3000 },
+  { points: 1, label: 'Yuko', key: 'yuko', durationMs: 3500 },
+  { points: 2, label: 'Waza-ari', key: 'wazaari', durationMs: 4000 },
+  { points: 3, label: 'Ippon', key: 'ippon', durationMs: 5000 },
 ] as const;
 
 type ScoreAnimation = typeof KUMITE_SCORE_ANIMATIONS[number];
@@ -65,11 +65,11 @@ export function ScoreAnimationCard({ side, animation, fighter, avatar, placement
 
   if (placement === 'player-details') {
     return (
-      <div role="status" className={`pointer-events-none absolute inset-0 z-10 flex items-center gap-1 overflow-hidden rounded-xl border bg-[#101a2c] px-1.5 ${sideColor}`}>
+      <div role="status" className={`pointer-events-none absolute inset-0 z-10 flex items-center gap-2 overflow-hidden rounded-xl border bg-[#101a2c] px-2.5 py-1 ${sideColor}`}>
         <div className="shrink-0 font-black leading-tight">
-          <div className="text-[8px]">{side}</div>
-          <div className="text-[8px] uppercase text-white">{animation.label}</div>
-          <div className="text-xl">+{animation.points}</div>
+          <div className="text-[9px] tracking-wider">{side}</div>
+          <div className="text-[9px] uppercase text-white">{animation.label}</div>
+          <div className="text-2xl leading-none">+{animation.points}</div>
         </div>
         <ScoreAnimationVideo side={side} animation={animation} avatar={avatar} className="h-full flex-1" />
       </div>

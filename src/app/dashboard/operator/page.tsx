@@ -2915,7 +2915,7 @@ export default function OperatorConsolePage() {
           >
 
             {/* PLAYER DETAILS (Full Database Fields for AKA & AO) */}
-            <div className="flex-1 min-w-0 border-r border-white/10 px-3 py-2 flex gap-2.5 items-center overflow-hidden h-full">
+            <div className="flex-1 min-w-[380px] border-r border-white/10 px-2.5 py-2 flex gap-2 items-center overflow-hidden h-full">
               {/* AKA */}
               <div
                 onClick={() => akaFighter && setSelectedProfileModal({ participant: akaFighter, corner: 'AKA' })}
@@ -3012,7 +3012,7 @@ export default function OperatorConsolePage() {
             </div>
 
             {/* EXTRA TIMER (Fixed width, zero overflow) */}
-            <div className="w-[210px] shrink-0 border-r border-white/10 px-3 py-2 flex flex-col justify-between h-full bg-[#0c0f16] extra-timer-panel">
+            <div className="w-[172px] shrink-0 border-r border-white/10 px-2 py-2 flex flex-col justify-between h-full bg-[#0c0f16] extra-timer-panel">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
                   <span className="text-[7.5px] font-black uppercase tracking-wider text-white/40">EXTRA TIMER</span>
@@ -3070,7 +3070,7 @@ export default function OperatorConsolePage() {
             </div>
 
             {/* WIRELESS JUDGES & AI CAMERA PANEL */}
-            <div className="flex flex-col justify-center gap-1.5 px-2.5 py-1.5 border-r border-white/10 bg-white/[0.02]">
+            <div className="flex flex-col justify-center gap-1.5 px-2 py-1.5 border-r border-white/10 bg-white/[0.02] shrink-0">
               <div className="text-[9px] font-black uppercase tracking-wider text-slate-400">
                 Wireless Judges &amp; AI Camera
               </div>
