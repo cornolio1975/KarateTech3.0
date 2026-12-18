@@ -36,6 +36,16 @@ import { SportdataBracket } from '@/components/SportdataBracket';
 import KataListModal from '@/components/KataListModal';
 import EditParticipantDrawer from '@/components/EditParticipantDrawer';
 import PlayerPhotoModal from '@/components/PlayerPhotoModal';
+import { resolveKumiteScoreAvatar } from '@/lib/kumiteScoreAvatar';
+import RefereeScoreAnimation, { type ScoreEvent } from '@/components/RefereeScoreAnimation';
+
+const EMPTY_SCORE_EVENTS: ScoreEvent[] = [];
+
+function sameLatestScore(previous: ScoreEvent[], current: ScoreEvent[]) {
+  const last = previous.at(-1);
+  const next = current.at(-1);
+  return last?.timestamp === next?.timestamp && last?.points === next?.points;
+}
 
 interface KeyLogEntry {
   id: string;
@@ -298,6 +308,9 @@ export default function OperatorConsolePage() {
   const [photoModalParticipant, setPhotoModalParticipant] = useState<Participant | null>(null);
 
   const [activeBout, setActiveBout] = useState<Bout | null>(null);
+  const activeBoutId = activeBout?.id;
+  const [scoreHistory, setScoreHistory] = useState<{ boutId: string; aka: ScoreEvent[]; ao: ScoreEvent[] } | null>(null);
+  const activeScoreHistory = scoreHistory?.boutId === activeBoutId ? scoreHistory : null;
   const [activeCat, setActiveCat] = useState<Category | null>(null);
   const [akaFighter, setAkaFighter] = useState<Participant | null>(null);
   const [aoFighter, setAoFighter] = useState<Participant | null>(null);
@@ -958,6 +971,15 @@ export default function OperatorConsolePage() {
     const channel = new BroadcastChannel('wkf-scoreboard-sync');
     channel.onmessage = (event) => {
       const data = event.data;
+      if (data?.type === 'SYNC_MATCH_STATE' && activeBoutId && data.boutId === activeBoutId &&
+          Array.isArray(data.eventsAka) && Array.isArray(data.eventsAo)) {
+        const aka: ScoreEvent[] = data.eventsAka;
+        const ao: ScoreEvent[] = data.eventsAo;
+        setScoreHistory(previous => previous?.boutId === activeBoutId &&
+          sameLatestScore(previous.aka, aka) && sameLatestScore(previous.ao, ao)
+          ? previous
+          : { boutId: activeBoutId, aka, ao });
+      }
       if (data?.type === 'LOAD_BOUT' && data.boutId) {
         const found = boutsRef.current.find(b => b.id === data.boutId);
         if (found) {
@@ -985,8 +1007,13 @@ export default function OperatorConsolePage() {
       }
     };
     return () => channel.close();
-  }, []);
+  }, [activeBoutId]);
 
+  const categoryGender = activeCat?.id === activeBout?.category_id ? activeCat?.gender : undefined;
+  const scoreAvatars = {
+    AKA: resolveKumiteScoreAvatar(categoryGender, akaFighter?.gender),
+    AO: resolveKumiteScoreAvatar(categoryGender, aoFighter?.gender),
+  };
   const boutIsKata = activeCat ? isKataCategory(activeCat) : false;
 
   const broadcastOperatorTimer = useCallback((secs: number, running: boolean) => {
@@ -1734,13 +1761,13 @@ export default function OperatorConsolePage() {
           setExpandModal(null);
           addLog('SYSTEM', 'Function Dock: Referee Screen modal closed (returned to initial page)');
         } else {
-          const url = `${basePath}/display?liveOnly=true${activeBout ? `&boutId=${activeBout.id}` : ''}`;
+          const url = `${basePath}/display/?view=referee&liveOnly=true${activeBout ? `&boutId=${encodeURIComponent(activeBout.id)}` : ''}`;
           setExpandModal({
             open: true,
-            terminal: 'REFEREE & SPECTATOR SCREEN',
+            terminal: 'REFEREE SCREEN',
             targetUrl: url
           });
-          addLog('SYSTEM', 'Function Dock: Opened Referee & Spectator Screen in Modal');
+          addLog('SYSTEM', 'Function Dock: Opened Referee Screen in Modal');
         }
       } 
     },
@@ -2174,7 +2201,7 @@ export default function OperatorConsolePage() {
           <button
             type="button"
             onClick={() => {
-              const targetUrl = activeBout ? `${basePath}/display/?boutId=${encodeURIComponent(activeBout.id)}` : `${basePath}/display/`;
+              const targetUrl = activeBout ? `${basePath}/display/?view=referee&liveOnly=true&boutId=${encodeURIComponent(activeBout.id)}` : `${basePath}/display/?view=referee&liveOnly=true`;
               setExpandModal({ open: true, terminal: 'REFEREE SCREEN', targetUrl });
               addLog('SYSTEM', 'Top Bar: Referee Screen modal opened');
             }}
@@ -2892,9 +2919,20 @@ export default function OperatorConsolePage() {
               {/* AKA */}
               <div
                 onClick={() => akaFighter && setSelectedProfileModal({ participant: akaFighter, corner: 'AKA' })}
-                className="flex gap-2 flex-1 items-center min-w-0 h-full bg-red-950/20 hover:bg-red-950/40 border border-red-900/30 rounded-xl p-2 transition cursor-pointer"
+                className="relative flex gap-2 flex-1 items-center min-w-0 h-full bg-red-950/20 hover:bg-red-950/40 border border-red-900/30 rounded-xl p-2 transition cursor-pointer"
                 title="Click for full participant profile"
               >
+                {activeBoutId && !boutIsKata && (
+                  <RefereeScoreAnimation
+                    key={activeBoutId}
+                    boutId={activeBoutId}
+                    avatars={scoreAvatars}
+                    eventsAka={activeScoreHistory?.aka ?? EMPTY_SCORE_EVENTS}
+                    eventsAo={EMPTY_SCORE_EVENTS}
+                    visible={activeBout?.status !== 'Completed'}
+                    placement="player-details"
+                  />
+                )}
                 <div className="flex flex-col items-center gap-1 shrink-0">
                   <span className="text-[7.5px] font-black text-red-300 bg-red-900/60 border border-red-700/50 px-1.5 py-0.5 rounded leading-none">AKA</span>
                   <div className="w-10 h-13 rounded-lg bg-white/5 border border-white/10 overflow-hidden flex items-center justify-center shadow-inner">
@@ -2929,9 +2967,20 @@ export default function OperatorConsolePage() {
               {/* AO */}
               <div
                 onClick={() => aoFighter && setSelectedProfileModal({ participant: aoFighter, corner: 'AO' })}
-                className="flex gap-2 flex-1 items-center min-w-0 h-full bg-blue-950/20 hover:bg-blue-950/40 border border-blue-900/30 rounded-xl p-2 transition cursor-pointer"
+                className="relative flex gap-2 flex-1 items-center min-w-0 h-full bg-blue-950/20 hover:bg-blue-950/40 border border-blue-900/30 rounded-xl p-2 transition cursor-pointer"
                 title="Click for full participant profile"
               >
+                {activeBoutId && !boutIsKata && (
+                  <RefereeScoreAnimation
+                    key={activeBoutId}
+                    boutId={activeBoutId}
+                    avatars={scoreAvatars}
+                    eventsAka={EMPTY_SCORE_EVENTS}
+                    eventsAo={activeScoreHistory?.ao ?? EMPTY_SCORE_EVENTS}
+                    visible={activeBout?.status !== 'Completed'}
+                    placement="player-details"
+                  />
+                )}
                 <div className="flex flex-col items-center gap-1 shrink-0">
                   <span className="text-[7.5px] font-black text-blue-300 bg-blue-900/60 border border-blue-700/50 px-1.5 py-0.5 rounded leading-none">AO</span>
                   <div className="w-10 h-13 rounded-lg bg-white/5 border border-white/10 overflow-hidden flex items-center justify-center shadow-inner">

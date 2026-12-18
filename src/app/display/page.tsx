@@ -15,6 +15,8 @@ import {
   WIRELESS_SYNC_CHANNEL,
   type WirelessSyncMessage,
 } from '@/lib/controllers/liveSync';
+import { resolveKumiteScoreAvatar, type KumiteScoreAvatar } from '@/lib/kumiteScoreAvatar';
+import RefereeScoreAnimation from '@/components/RefereeScoreAnimation';
 
 const OFFICIAL_WKF_KATAS = [
   'Anan', 'Anan Dai', 'Ananko', 'Aoyagi', 'Bassai', 'Bassai Dai', 'Bassai Sho', 'Chatanyara Kushanku',
@@ -97,6 +99,8 @@ function SpectatorDisplayContent() {
   const searchParams = useSearchParams();
   const urlTournamentId = searchParams.get('tournament');
   const urlBoutId = searchParams.get('boutId');
+  const isRefereeDisplay = searchParams.get('view') === 'referee' &&
+    searchParams.get('stream') !== 'true' && searchParams.get('overlay') !== 'true';
   const urlPlaylistId = searchParams.get('playlistId');
   const forceLiveOnly = searchParams.get('liveOnly') === 'true' || Boolean(urlBoutId);
 
@@ -194,6 +198,13 @@ function SpectatorDisplayContent() {
   const [aoClub, setAoClub] = useState<string>('');
 
   // Match details
+  const [loadedScoreAvatars, setLoadedScoreAvatars] = useState<{
+    boutId: string;
+    avatars: Record<'AKA' | 'AO', KumiteScoreAvatar>;
+  }>();
+  const [liveScoreAvatars, setLiveScoreAvatars] = useState<typeof loadedScoreAvatars>();
+  const scoreAvatars = liveScoreAvatars?.boutId === activeBoutId ? liveScoreAvatars?.avatars
+    : loadedScoreAvatars?.boutId === activeBoutId ? loadedScoreAvatars?.avatars : undefined;
   const [categoryName, setCategoryName] = useState<string>('Kumite Championship');
   const [tatamiName, setTatamiName] = useState<string>('Tatami 1');
   const [boutNo, setBoutNo] = useState<number>(1);
@@ -732,35 +743,11 @@ function SpectatorDisplayContent() {
       const key = isStream ? 'ts_show_point_history_stream' : 'ts_show_point_history_public';
       setShowPointHistory(searchParams.get('history') === 'true' || localStorage.getItem(key) === 'true');
 
-      // Sync KT3.0 Event Engine from Supabase Realtime
-      let eventEngineSubscription: any = null;
-      if (supabase && urlTournamentId) {
-        eventEngineSubscription = supabase
-          .channel(`public:karate_scoring_events:${urlTournamentId}`)
-          .on(
-            'postgres_changes',
-            { event: 'INSERT', schema: 'public', table: 'karate_scoring_events', filter: `tournament_id=eq.${urlTournamentId}` },
-            (payload) => {
-              const newEvent = payload.new;
-              console.log('KT3.0 Event Received:', newEvent);
-              // Extract data to update display if needed, falling back to standard broadcast sync for now.
-              if (newEvent.event_type === 'SCORE' && newEvent.animation_trigger) {
-                // E.g., trigger animation
-                const assetKey = newEvent.animation_trigger;
-              }
-            }
-          )
-          .subscribe();
-      }
-
       // Send initial connect notification
       channel.postMessage({ type: 'SPECTATOR_CONNECTED' });
 
       const handleUnload = () => {
         channel.postMessage({ type: 'SPECTATOR_DISCONNECTED' });
-        if (eventEngineSubscription) {
-          eventEngineSubscription.unsubscribe();
-        }
       };
       window.addEventListener('beforeunload', handleUnload);
 
@@ -828,6 +815,18 @@ function SpectatorDisplayContent() {
           setShowExtraTimer(false);
           if (data.boutId && data.boutId !== activeBoutId) {
             setActiveBoutId(data.boutId);
+          }
+
+          const avatarBoutId: unknown = data.boutId;
+          if (typeof avatarBoutId === 'string' && avatarBoutId && data.scoreAvatars) {
+            const { AKA, AO } = data.scoreAvatars;
+            if ((AKA === 'male' || AKA === 'female') && (AO === 'male' || AO === 'female')) {
+              setLiveScoreAvatars(previous =>
+                previous?.boutId === avatarBoutId && previous.avatars.AKA === AKA && previous.avatars.AO === AO
+                  ? previous
+                  : { boutId: avatarBoutId, avatars: { AKA, AO } }
+              );
+            }
           }
 
           if (data.isKata !== undefined) {
@@ -968,6 +967,13 @@ function SpectatorDisplayContent() {
         setAoName(compAo?.full_name || 'TBD Blue');
         setAoClub(resolveClubName(compAo));
         
+        setLoadedScoreAvatars({
+          boutId: bout.id,
+          avatars: {
+            AKA: resolveKumiteScoreAvatar(cat?.gender, compAka?.gender),
+            AO: resolveKumiteScoreAvatar(cat?.gender, compAo?.gender),
+          },
+        });
         setCategoryName(cat?.name || 'Kumite Open Division');
         setTatamiName(bout.tatami || 'Tatami 1');
         setBoutNo(bout.bout_no);
@@ -1364,6 +1370,16 @@ function SpectatorDisplayContent() {
       className="h-[1080px] w-[1920px] operator-console-root text-white flex flex-col overflow-hidden select-none font-sans p-2 lg:p-4 relative"
       onMouseMove={resetHideTimer}
     >
+      {isRefereeDisplay && activeBoutId && (
+        <RefereeScoreAnimation
+          key={activeBoutId}
+          boutId={activeBoutId}
+          avatars={scoreAvatars}
+          eventsAka={eventsAka}
+          eventsAo={eventsAo}
+          visible={currentSlideType === 'live_scoreboard' && !isKata && !isIdle && !resultConfirmed && !showExtraTimer && !showPlayerDetails}
+        />
+      )}
       {/* Top Controls Bar (Playlist & Fullscreen) */}
       <div className={`fixed top-4 left-4 right-4 z-50 flex items-center justify-between pointer-events-none transition-all duration-300 ${
         showControls || !isFullscreen ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2'

@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { db, basePath } from '@/db/dbClient';
-import { Bout, Participant, Club } from '@/db/types';
+import { Bout, Participant, Club, Category } from '@/db/types';
 import {
   Zap, Play, Square, RotateCcw, X, Award, Timer, Clock,
   ChevronLeft, Volume2, VolumeX, RefreshCw, Undo, Save, Check, Award as MedalIcon, Tv, Maximize2, Minimize2, List, MonitorPlay, ExternalLink, LayoutDashboard, ArrowRight, Trophy
@@ -26,6 +26,7 @@ import {
   type WirelessSyncMessage,
 } from '@/lib/controllers/liveSync';
 import { useKumiteVideoReviewAccess } from '@/lib/video-review/access';
+import { resolveKumiteScoreAvatar } from '@/lib/kumiteScoreAvatar';
 
 export interface ScoreboardRef {
   undoLastAction: () => void;
@@ -54,6 +55,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
     rematch: () => handleRematch()
   }));
   const [isLockedByOther, setIsLockedByOther] = useState<boolean>(false);
+  const [categoryGender, setCategoryGender] = useState<Category['gender']>();
   const [bout, setBout] = useState<Bout | null>(null);
   const [competitorAka, setCompetitorAka] = useState<Participant | null>(null);
   const [competitorAo, setCompetitorAo] = useState<Participant | null>(null);
@@ -414,7 +416,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
     if (typeof window === 'undefined') return;
     const activeTournamentId = localStorage.getItem('ts_active_tournament_id');
     const tournamentParam = activeTournamentId ? `&tournament=${encodeURIComponent(activeTournamentId)}` : '';
-    const specUrl = `${window.location.origin}${basePath}/display/?boutId=${boutId}&liveOnly=true${tournamentParam}`;
+    const specUrl = `${window.location.origin}${basePath}/display/?view=referee&boutId=${boutId}&liveOnly=true${tournamentParam}`;
     
     if (mode === 'same-page') {
       window.location.href = specUrl;
@@ -688,6 +690,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
         setEventsAo(parsedEventsAo);
 
         const boutCat = cList.find(c => c.id === currentBout.category_id);
+        setCategoryGender(boutCat?.gender);
         const configuredTimer = boutCat?.category_timer_seconds ?? (boutCat as any)?.time_duration;
         const resolvedSecs = (configuredTimer !== undefined && currentBout.status !== 'Running' && currentBout.timer_active !== true)
           ? configuredTimer
@@ -785,6 +788,10 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
       type: 'SYNC_MATCH_STATE',
       boutId,
       categoryId: bout?.category_id,
+      scoreAvatars: bout?.id === boutId ? {
+        AKA: resolveKumiteScoreAvatar(categoryGender, competitorAka?.gender),
+        AO: resolveKumiteScoreAvatar(categoryGender, competitorAo?.gender),
+      } : undefined,
       tatami: `Tatami ${effectiveTatami}`,
       roundNo: bout?.round_no,
       boutNo: bout?.bout_no,
@@ -817,7 +824,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
       matchDuration
     });
   }, [
-    boutId, competitorAka, competitorAo, scoreAka, scoreAo,
+    boutId, categoryGender, competitorAka, competitorAo, scoreAka, scoreAo,
     senshuAka, senshuAo, firstScorer,
     c1Aka, c1Ao,
     pointsAka, pointsAo, eventsAka, eventsAo, showPointHistory,
@@ -2209,7 +2216,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
                   href={(() => {
                     const activeTournamentId = typeof window !== 'undefined' ? localStorage.getItem('ts_active_tournament_id') : null;
                     const tournamentParam = activeTournamentId ? `&tournament=${encodeURIComponent(activeTournamentId)}` : '';
-                    return `${basePath}/display/?boutId=${boutId}&liveOnly=true${tournamentParam}`;
+                    return `${basePath}/display/?view=referee&boutId=${boutId}&liveOnly=true${tournamentParam}`;
                   })()}
                   target="_blank"
                   rel="noopener noreferrer"
