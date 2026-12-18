@@ -317,15 +317,18 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
     }
 
     const adapter = new BrowserGamepadAdapter();
-    const manager = new UniversalControllerManager(signal => {
-      handleIncomingWirelessSignal({
-        eventId: signal.eventId,
-        judgeId: signal.judgeId,
-        colour: signal.colour,
-        value: signal.value,
-        timestamp: Date.now(),
-      });
-    });
+    const manager = new UniversalControllerManager(
+      signal => {
+        handleIncomingWirelessSignal({
+          eventId: signal.eventId,
+          judgeId: signal.judgeId,
+          colour: signal.colour,
+          value: signal.value,
+          timestamp: Date.now(),
+        });
+      },
+      { maxPollGapMs: 2000 }
+    );
 
     const judges: JudgeId[] = ['J1', 'J2', 'J3', 'J4'];
     const tryBindAndArm = () => {
@@ -357,15 +360,17 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
     let rafId = 0;
     let lastAutoRecoverAt = 0;
     const tick = () => {
-      manager.poll(performance.now());
-      const st = manager.status();
-      if (
-        st.mode === 'manual' &&
-        (st.disarmReason === 'NONE' || st.disarmReason === 'DISCONNECTED' || st.disarmReason === 'POLL_INTERRUPTED') &&
-        performance.now() - lastAutoRecoverAt > 400
-      ) {
-        lastAutoRecoverAt = performance.now();
-        tryBindAndArm();
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        manager.poll(performance.now());
+        const st = manager.status();
+        if (
+          st.mode === 'manual' &&
+          (st.disarmReason === 'NONE' || st.disarmReason === 'DISCONNECTED' || st.disarmReason === 'POLL_INTERRUPTED') &&
+          performance.now() - lastAutoRecoverAt > 250
+        ) {
+          lastAutoRecoverAt = performance.now();
+          tryBindAndArm();
+        }
       }
       rafId = window.requestAnimationFrame(tick);
     };

@@ -212,15 +212,26 @@ export default function WirelessClickersWorkspace() {
       if (!res.ok) return;
       const data = await res.json();
       if (data.success && data.config) {
-        // Saved ON preference never auto-arms hardware on reload!
+        const savedArmed = readArmedWirelessState();
+        const hasActiveSession = Boolean(
+          savedArmed?.wirelessEnabled &&
+          savedArmed.scoringMode !== 'manual' &&
+          savedArmed.tournamentId === activeTournamentId
+        );
         setWirelessEnabled(false);
         setScoringMode('manual');
-        setSessionTokenId(null);
+        setSessionTokenId(hasActiveSession ? savedArmed?.sessionTokenId ?? null : null);
         setChordWindowMs(data.config.chord_window_ms ?? 150);
         setAgreementWindowMs(data.config.agreement_window_ms ?? 1500);
-        setGatewayStatus('DISARMED');
-        if (data.config.wireless_enabled) {
-          setStatusBanner('Previous session had Wireless ON — safely disarmed on page load. Verify hardware & re-arm explicitly.');
+        if (hasActiveSession && savedArmed) {
+          autoRecoverModeRef.current = savedArmed.scoringMode as 'wireless' | 'hybrid';
+          setGatewayStatus('IDLE');
+          setStatusBanner(`Reconnecting ${savedArmed.scoringMode.toUpperCase()} mode once all 4 controllers are ready...`);
+        } else {
+          setGatewayStatus('DISARMED');
+          if (data.config.wireless_enabled) {
+            setStatusBanner('Previous session had Wireless ON — safely disarmed on page load. Verify hardware & re-arm explicitly.');
+          }
         }
       }
     } catch {
@@ -376,9 +387,12 @@ export default function WirelessClickersWorkspace() {
 
     const adapter = new BrowserGamepadAdapter();
     adapterRef.current = adapter;
-    const manager = new UniversalControllerManager(s => {
-      void deliverSignalRef.current(s);
-    });
+    const manager = new UniversalControllerManager(
+      s => {
+        void deliverSignalRef.current(s);
+      },
+      { maxPollGapMs: 2000 }
+    );
     managerRef.current = manager;
 
     loadLiveContext();
@@ -407,9 +421,10 @@ export default function WirelessClickersWorkspace() {
     return () => ch?.close();
   }, []);
 
-  // Emergency OFF & cleanup on bout/tatami change, focus loss, or visibility change
+  // Emergency OFF & explicit admin disarm
   const emergencyDisarm = useCallback(
     async (reasonLabel: string) => {
+      autoRecoverModeRef.current = null;
       managerRef.current?.disable('MANUAL_DISABLE');
       setWirelessEnabled(false);
       setScoringMode('manual');
@@ -560,7 +575,7 @@ export default function WirelessClickersWorkspace() {
           !recoveringRef.current &&
           activeBout &&
           activeBout.status !== 'Completed' &&
-          Date.now() - lastRecoverAttemptRef.current > 1500
+          Date.now() - lastRecoverAttemptRef.current > 500
         ) {
           const allReady = JUDGES.every(j => {
             const dev = judgeDevices[j];
@@ -695,18 +710,26 @@ export default function WirelessClickersWorkspace() {
           }
         }
 
-        // Armed scoring poll
-        if (manager && wirelessEnabled && scoringMode !== 'manual') {
+        // Armed scoring poll (only when tab is visible; switching tabs must not disarm the system)
+        if (
+          manager &&
+          wirelessEnabled &&
+          scoringMode !== 'manual' &&
+          (typeof document === 'undefined' || document.visibilityState === 'visible')
+        ) {
           manager.poll(performance.now());
           const st = manager.status();
           if (st.mode === 'manual') {
             if (st.disarmReason === 'DISCONNECTED' || st.disarmReason === 'POLL_INTERRUPTED') {
               autoRecoverModeRef.current = scoringMode;
+              setWirelessEnabled(false);
+              setGatewayStatus('IDLE');
+              setStatusBanner(
+                `Controller signal interrupted (${st.disarmReason}) — auto-reconnecting ASAP once all 4 controllers are neutral...`
+              );
+            } else {
+              void emergencyDisarm(`Wireless disarmed (${st.disarmReason}).`);
             }
-            // Auto-disarmed due to disconnect or polling interruption
-            void emergencyDisarm(
-              `Bluetooth drop (${st.disarmReason}) — auto-reconnecting ASAP once all 4 controllers are neutral...`
-            );
           }
         }
       }
