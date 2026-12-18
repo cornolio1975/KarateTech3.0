@@ -37,7 +37,7 @@ import KataListModal from '@/components/KataListModal';
 import EditParticipantDrawer from '@/components/EditParticipantDrawer';
 import PlayerPhotoModal from '@/components/PlayerPhotoModal';
 import { resolveKumiteScoreAvatar } from '@/lib/kumiteScoreAvatar';
-import RefereeScoreAnimation, { type ScoreEvent } from '@/components/RefereeScoreAnimation';
+import RefereeScoreAnimation, { WinnerAnimationCard, WINNER_ANIMATION_DURATION_MS, type ScoreEvent } from '@/components/RefereeScoreAnimation';
 
 const EMPTY_SCORE_EVENTS: ScoreEvent[] = [];
 
@@ -966,19 +966,43 @@ export default function OperatorConsolePage() {
   const boutsRef = useRef(bouts);
   useEffect(() => { boutsRef.current = bouts; }, [bouts]);
 
+  const [winnerPopup, setWinnerPopup] = useState<{ boutId: string; side: 'AKA' | 'AO' } | null>(null);
+  const prevOperatorConfirmedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    setWinnerPopup(null);
+    prevOperatorConfirmedRef.current = false;
+  }, [activeBoutId]);
+
+  useEffect(() => {
+    if (!winnerPopup) return;
+    const timer = window.setTimeout(() => setWinnerPopup(null), WINNER_ANIMATION_DURATION_MS);
+    return () => window.clearTimeout(timer);
+  }, [winnerPopup]);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const channel = new BroadcastChannel('wkf-scoreboard-sync');
     channel.onmessage = (event) => {
       const data = event.data;
-      if (data?.type === 'SYNC_MATCH_STATE' && activeBoutId && data.boutId === activeBoutId &&
-          Array.isArray(data.eventsAka) && Array.isArray(data.eventsAo)) {
-        const aka: ScoreEvent[] = data.eventsAka;
-        const ao: ScoreEvent[] = data.eventsAo;
-        setScoreHistory(previous => previous?.boutId === activeBoutId &&
-          sameLatestScore(previous.aka, aka) && sameLatestScore(previous.ao, ao)
-          ? previous
-          : { boutId: activeBoutId, aka, ao });
+      if (data?.type === 'SYNC_MATCH_STATE' && activeBoutId && data.boutId === activeBoutId) {
+        if (Array.isArray(data.eventsAka) && Array.isArray(data.eventsAo)) {
+          const aka: ScoreEvent[] = data.eventsAka;
+          const ao: ScoreEvent[] = data.eventsAo;
+          setScoreHistory(previous => previous?.boutId === activeBoutId &&
+            sameLatestScore(previous.aka, aka) && sameLatestScore(previous.ao, ao)
+            ? previous
+            : { boutId: activeBoutId, aka, ao });
+        }
+        const confirmed = Boolean(data.resultConfirmed);
+        const wSide = data.winnerSide === 'aka' ? 'AKA' : data.winnerSide === 'ao' ? 'AO' : null;
+        if (confirmed && wSide && !prevOperatorConfirmedRef.current) {
+          prevOperatorConfirmedRef.current = true;
+          setWinnerPopup({ boutId: activeBoutId, side: wSide });
+        } else if (!confirmed) {
+          prevOperatorConfirmedRef.current = false;
+          setWinnerPopup(null);
+        }
       }
       if (data?.type === 'LOAD_BOUT' && data.boutId) {
         const found = boutsRef.current.find(b => b.id === data.boutId);
@@ -2922,6 +2946,14 @@ export default function OperatorConsolePage() {
                 className="relative flex gap-2 flex-1 items-center min-w-0 h-full bg-red-950/20 hover:bg-red-950/40 border border-red-900/30 rounded-xl p-2 transition cursor-pointer"
                 title="Click for full participant profile"
               >
+                {activeBoutId && !boutIsKata && winnerPopup?.boutId === activeBoutId && winnerPopup.side === 'AKA' && (
+                  <WinnerAnimationCard
+                    side="AKA"
+                    avatar={scoreAvatars.AKA}
+                    fighter={akaFighter?.full_name}
+                    placement="player-details"
+                  />
+                )}
                 {activeBoutId && !boutIsKata && (
                   <RefereeScoreAnimation
                     key={activeBoutId}
@@ -2970,6 +3002,14 @@ export default function OperatorConsolePage() {
                 className="relative flex gap-2 flex-1 items-center min-w-0 h-full bg-blue-950/20 hover:bg-blue-950/40 border border-blue-900/30 rounded-xl p-2 transition cursor-pointer"
                 title="Click for full participant profile"
               >
+                {activeBoutId && !boutIsKata && winnerPopup?.boutId === activeBoutId && winnerPopup.side === 'AO' && (
+                  <WinnerAnimationCard
+                    side="AO"
+                    avatar={scoreAvatars.AO}
+                    fighter={aoFighter?.full_name}
+                    placement="player-details"
+                  />
+                )}
                 {activeBoutId && !boutIsKata && (
                   <RefereeScoreAnimation
                     key={activeBoutId}

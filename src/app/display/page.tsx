@@ -16,7 +16,7 @@ import {
   type WirelessSyncMessage,
 } from '@/lib/controllers/liveSync';
 import { resolveKumiteScoreAvatar, type KumiteScoreAvatar } from '@/lib/kumiteScoreAvatar';
-import RefereeScoreAnimation from '@/components/RefereeScoreAnimation';
+import RefereeScoreAnimation, { WinnerAnimationCard, WINNER_ANIMATION_DURATION_MS } from '@/components/RefereeScoreAnimation';
 
 const OFFICIAL_WKF_KATAS = [
   'Anan', 'Anan Dai', 'Ananko', 'Aoyagi', 'Bassai', 'Bassai Dai', 'Bassai Sho', 'Chatanyara Kushanku',
@@ -260,6 +260,8 @@ function SpectatorDisplayContent() {
   const [winnerSide, setWinnerSide] = useState<'aka' | 'ao' | null>(null);
   const [winMethod, setWinMethod] = useState<string>('');
   const [resultConfirmed, setResultConfirmed] = useState<boolean>(false);
+  const [showWinnerRaiseHand, setShowWinnerRaiseHand] = useState<boolean>(false);
+  const prevConfirmedRef = useRef<boolean>(false);
   const [isIdle, setIsIdle] = useState<boolean>(false);
   const [judgePanelOverlay, setJudgePanelOverlay] = useState<Extract<WirelessSyncMessage, { type: 'JUDGE_PANEL_STATE' }> | null>(() =>
     readJudgePanelState()
@@ -1253,6 +1255,29 @@ function SpectatorDisplayContent() {
   const currentSlide = activePlaylist?.slides[currentSlideIndex];
   const currentSlideType = currentSlide?.type || 'live_scoreboard';
 
+  useEffect(() => {
+    const canPlayWinnerPop =
+      isRefereeDisplay &&
+      !isKata &&
+      !isIdle &&
+      currentSlideType === 'live_scoreboard' &&
+      resultConfirmed &&
+      (winnerSide === 'aka' || winnerSide === 'ao');
+
+    if (!canPlayWinnerPop) {
+      prevConfirmedRef.current = resultConfirmed;
+      setShowWinnerRaiseHand(false);
+      return;
+    }
+
+    if (!prevConfirmedRef.current) {
+      prevConfirmedRef.current = true;
+      setShowWinnerRaiseHand(true);
+      const timer = window.setTimeout(() => setShowWinnerRaiseHand(false), WINNER_ANIMATION_DURATION_MS);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isRefereeDisplay, isKata, isIdle, currentSlideType, resultConfirmed, winnerSide]);
+
   const medalStandings = (() => {
     const tally: Record<string, { name: string; gold: number; silver: number; bronze: number }> = {};
 
@@ -1378,6 +1403,15 @@ function SpectatorDisplayContent() {
           eventsAka={eventsAka}
           eventsAo={eventsAo}
           visible={currentSlideType === 'live_scoreboard' && !isKata && !isIdle && !resultConfirmed && !showExtraTimer && !showPlayerDetails}
+        />
+      )}
+      {showWinnerRaiseHand && (winnerSide === 'aka' || winnerSide === 'ao') && (
+        <WinnerAnimationCard
+          side={winnerSide === 'aka' ? 'AKA' : 'AO'}
+          avatar={scoreAvatars?.[winnerSide === 'aka' ? 'AKA' : 'AO'] ?? 'male'}
+          fighter={winnerSide === 'aka' ? akaName : aoName}
+          winMethod={winMethod}
+          placement="referee"
         />
       )}
       {/* Top Controls Bar (Playlist & Fullscreen) */}
