@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+import type { Bout, Category } from '@/db/types';
+import { categoryMatchDuration, loadMatchTimer, matchTimerGroup } from './matchTimers';
+
+const category: Category = {
+  id: 'u14',
+  name: 'Female Under-14 Kumite',
+  gender: 'Female',
+  min_age: 12,
+  max_age: 13,
+  min_weight: 0,
+  max_weight: 100,
+  status: 'Open',
+};
+
+const bout: Bout = {
+  id: 'bout',
+  category_id: category.id,
+  bout_no: 1,
+  round_no: 1,
+  participant_a_id: null,
+  participant_b_id: null,
+  winner_id: null,
+  score_a: 0,
+  score_b: 0,
+  status: 'Scheduled',
+  timer_seconds: 180,
+};
+
+describe('match timer setup', () => {
+  it.each([
+    ['U12 Male', 11, 0],
+    ['Female Under-14 Kumite', 13, 0],
+    ['Youth Girls', 13, 0],
+    ['U10 Male', 9, 1],
+    ['Cadet Male', 15, 1],
+    ['Junior Female', 17, 1],
+    ['U21 Female', 20, 1],
+    ['Senior Male', 99, 1],
+  ])('assigns %s to the expected group', (name, max_age, group) => {
+    expect(matchTimerGroup({ ...category, name, max_age })).toBe(group);
+  });
+
+  it('applies group defaults and saved durations to fresh bouts', () => {
+    expect(loadMatchTimer(bout, category)).toBe(120);
+    expect(categoryMatchDuration({ ...category, name: 'Cadet', max_age: 15 })).toBe(180);
+    expect(loadMatchTimer(bout, { ...category, category_timer_seconds: 90 })).toBe(90);
+  });
+
+  it('preserves a paused, active, or finished bout clock including zero', () => {
+    const configured = { ...category, category_timer_seconds: 90 };
+    expect(loadMatchTimer({ ...bout, status: 'Running', timer_seconds: 47 }, configured)).toBe(47);
+    expect(loadMatchTimer({ ...bout, status: 'Running', timer_active: true, timer_seconds: 37 }, configured)).toBe(37);
+    expect(loadMatchTimer({ ...bout, status: 'Completed', timer_seconds: 0 }, configured)).toBe(0);
+  });
+});

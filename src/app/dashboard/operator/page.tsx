@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { db, basePath } from '@/db/dbClient';
 import { Bout, Participant, Category, Club, Coach, Official, isKumiteCategory, isKataCategory } from '@/db/types';
+import { categoryMatchDuration, loadMatchTimer } from '@/lib/matchTimers';
 import { useTournament } from '@/context/TournamentContext';
 import {
   DEFAULT_VR_SETTINGS,
@@ -812,25 +813,25 @@ export default function OperatorConsolePage() {
     }
   }, [activeBout, setBouts, setActiveBout]);
 
-  const loadBout = useCallback(async (bout: Bout, pList?: Participant[], catList?: Category[], shouldBroadcastDisplay: boolean = true) => {
+  const boutLoadSequence = useRef(0);
+  const loadBout = useCallback(async (selectedBout: Bout, pList?: Participant[], catList?: Category[], shouldBroadcastDisplay: boolean = true) => {
+    const sequence = ++boutLoadSequence.current;
     if (vrRecordingActive) {
-      await autoStopVrRecording(`VR recording auto-stopped before loading match R${bout.round_no}B${bout.bout_no}.`);
+      await autoStopVrRecording(`VR recording auto-stopped before loading match R${selectedBout.round_no}B${selectedBout.bout_no}.`);
     }
 
-    const cArr = catList || categories;
+    const [cArr, latestBouts] = shouldBroadcastDisplay
+      ? await Promise.all([db.categories.list(), db.bouts.list()])
+      : [catList ?? categories, []];
+    if (sequence !== boutLoadSequence.current) return;
+    const bout = latestBouts.find(item => item.id === selectedBout.id) ?? selectedBout;
     const pArr = pList || participants;
     const boutCat = cArr.find(c => c.id === bout.category_id);
-    const configuredTimerSeconds = boutCat?.category_timer_seconds;
-    // Only preserve the existing bout timer when the clock is ACTIVELY TICKING mid-match.
-    // A paused or freshly loaded match (timer_active=false, even if status='Running') must
-    // always receive the admin-configured category timer.
-    const isTimerActivelyRunning = bout.status === 'Running' && bout.timer_active === true;
-    const resolvedTimerSeconds = (configuredTimerSeconds !== undefined && !isTimerActivelyRunning)
-      ? configuredTimerSeconds
-      : (bout.timer_seconds || configuredTimerSeconds || 180);
+    const resolvedTimerSeconds = loadMatchTimer(bout, boutCat);
     const loadedBout = resolvedTimerSeconds === bout.timer_seconds ? bout : { ...bout, timer_seconds: resolvedTimerSeconds };
     if (loadedBout !== bout) {
       await db.bouts.update(bout.id, { timer_seconds: resolvedTimerSeconds, timer_active: false });
+      if (sequence !== boutLoadSequence.current) return;
       setBouts(previous => previous.map(item => item.id === bout.id ? loadedBout : item));
     }
     setActiveBout(loadedBout);
@@ -838,10 +839,11 @@ export default function OperatorConsolePage() {
     setLiveScoreAo(bout.score_b);
     setSenshuAka(bout.senshu_a || false);
     setSenshuAo(bout.senshu_b || false);
+    setTimerRunning(false);
     setTimerSeconds(resolvedTimerSeconds);
     setAkaFighter(pArr.find(p => p.id === bout.participant_a_id) || null);
     setAoFighter(pArr.find(p => p.id === bout.participant_b_id) || null);
-    setActiveCat(cArr.find(c => c.id === bout.category_id) || null);
+    setActiveCat(boutCat ?? null);
 
     // Resolve which tatami this bout belongs to
     let catTatami: string | null = null;
@@ -1085,7 +1087,7 @@ export default function OperatorConsolePage() {
 
   const handleTimerReset = () => {
     if (!activeBout) return;
-    const defaultTime = (activeCat as any)?.time_duration || activeBout.timer_seconds || 180;
+    const defaultTime = categoryMatchDuration(activeCat) ?? activeBout.timer_seconds ?? 180;
     setTimerSeconds(defaultTime);
     setTimerRunning(false);
     broadcastOperatorTimer(defaultTime, false);
@@ -1384,7 +1386,7 @@ export default function OperatorConsolePage() {
     if (!confirmRematch) return;
 
     try {
-      const matchDuration = (activeCat as any)?.time_duration || 180;
+      const matchDuration = categoryMatchDuration(activeCat) ?? 180;
       
       // 1. Reset bout in database / mockStore
       await db.bouts.resetBoutResult(activeBout.id, matchDuration);

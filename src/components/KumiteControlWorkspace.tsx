@@ -9,6 +9,7 @@ import {
   Zap, Play, Square, RotateCcw, X, Award, Timer, Clock,
   ChevronLeft, Volume2, VolumeX, RefreshCw, Undo, Save, Check, Award as MedalIcon, Tv, Maximize2, Minimize2, List, MonitorPlay, ExternalLink, LayoutDashboard, ArrowRight, Trophy
 } from 'lucide-react';
+import { categoryMatchDuration, loadMatchTimer } from '@/lib/matchTimers';
 import { useTournament } from '@/context/TournamentContext';
 import { buildAiVideoConsoleUrl } from '@/lib/aiVideoConsoleUrl';
 import KumiteVideoReview from '@/components/KumiteVideoReview';
@@ -501,7 +502,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
           broadcastStateRef.current();
         } else if (data.type === 'LOAD_BOUT' && data.boutId) {
           try {
-            const bList = await db.bouts.list();
+            const [bList, categories] = await Promise.all([db.bouts.list(), db.categories.list()]);
             const targetBout = bList.find(b => b.id === data.boutId);
             if (targetBout) {
               setBout(targetBout);
@@ -516,7 +517,11 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
               setSenshuAo(targetBout.senshu_b || false);
               setC1Aka(parseInt(targetBout.penalties_c1_a || '0') || 0);
               setC1Ao(parseInt(targetBout.penalties_c1_b || '0') || 0);
-              setTimeLeft((targetBout.timer_seconds || 180) * 10);
+              const category = categories.find(item => item.id === targetBout.category_id);
+              const seconds = loadMatchTimer(targetBout, category);
+              setTimeLeft(seconds * 10);
+              setMatchDuration(categoryMatchDuration(category) ?? seconds);
+              setHasTimerRun(targetBout.status === 'Running');
               setTimerActive(false);
               if (readinessCountdownRef.current) clearInterval(readinessCountdownRef.current);
               setReadinessCountdown(5);
@@ -697,14 +702,12 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
 
         const boutCat = cList.find(c => c.id === currentBout.category_id);
         setCategoryGender(boutCat?.gender);
-        const configuredTimer = boutCat?.category_timer_seconds ?? (boutCat as any)?.time_duration;
-        const resolvedSecs = (configuredTimer !== undefined && currentBout.status !== 'Running' && currentBout.timer_active !== true)
-          ? configuredTimer
-          : (currentBout.timer_seconds ?? configuredTimer ?? 180);
+        const resolvedSecs = loadMatchTimer(currentBout, boutCat);
+        const alreadyStarted = currentBout.status === 'Running';
 
         setTimeLeft(resolvedSecs * 10);
-        setMatchDuration(resolvedSecs);
-        setHasTimerRun(false);
+        setMatchDuration(categoryMatchDuration(boutCat) ?? resolvedSecs);
+        setHasTimerRun(alreadyStarted);
 
         let loadedWinnerSide: 'aka' | 'ao' | null = null;
         if (currentBout.status === 'Completed' && currentBout.winner_id) {
@@ -728,7 +731,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
           senshuAka: currentBout.senshu_a ?? false,
           senshuAo: currentBout.senshu_b ?? false,
           firstScorer: currentBout.senshu_a ? 'aka' : currentBout.senshu_b ? 'ao' : null,
-          hasTimerRun: false,
+          hasTimerRun: alreadyStarted,
           c1Aka: currentBout.penalties_c1_a ? parseInt(currentBout.penalties_c1_a) || 0 : 0,
           c1Ao: currentBout.penalties_c1_b ? parseInt(currentBout.penalties_c1_b) || 0 : 0,
           pointsAka: savedPointsAka,
@@ -738,7 +741,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
           eventsAo: parsedEventsAo,
           winnerSide: loadedWinnerSide,
           winMethod: loadedWinnerSide ? 'Points' : '',
-          timeLeft: (currentBout.timer_seconds ?? 180) * 10
+          timeLeft: resolvedSecs * 10
         };
         setHistory([initialSnap]);
       }
@@ -852,7 +855,9 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
       const saveDraft = async () => {
         try {
           await db.bouts.updateBoutState(boutId!, {
-            status: bout?.status === 'Completed' ? 'Completed' : 'Running',
+            status: bout.status === 'Scheduled' && (hasTimerRun || timerActive || eventsAka.length > 0 || eventsAo.length > 0)
+              ? 'Running'
+              : bout.status,
             tatami: `Tatami ${effectiveTatami}`,
             score_a: scoreAka,
             score_b: scoreAo,
@@ -881,7 +886,7 @@ export const KumiteScoreboardControl = React.forwardRef<ScoreboardRef, { boutId?
     scoreAka, scoreAo, senshuAka, senshuAo,
     c1Aka, c1Ao,
     pointsAka, pointsAo, eventsAka, eventsAo,
-    timeLeft, timerActive, winnerSide, winMethod, mounted, bout, broadcastState, boutId,
+    timeLeft, timerActive, winnerSide, winMethod, mounted, bout, broadcastState, boutId, hasTimerRun,
     takeoverTatami, tatamiId, userEmail
   ]);
 
