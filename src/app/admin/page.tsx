@@ -1,5 +1,6 @@
 'use client';
 
+import { MATCH_TIMER_GROUPS, matchTimerGroup } from '@/lib/matchTimers';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -276,14 +277,8 @@ export default function AdminDashboard() {
     }
   };
 
-  const getAgeGroup = (category: Category) => {
-    if (category.max_age <= 7) return 'Children (5-7)';
-    if (category.max_age <= 12) return 'Junior (8-12)';
-    if (category.max_age <= 17) return 'Junior Cadet (13-17)';
-    return 'Senior (18+)';
-  };
-
-  const timerGroups = ['Children (5-7)', 'Junior (8-12)', 'Junior Cadet (13-17)', 'Senior (18+)'].map(name => ({
+  const getAgeGroup = (category: Category) => MATCH_TIMER_GROUPS[matchTimerGroup(category)].label;
+  const timerGroups = MATCH_TIMER_GROUPS.map(({ label: name }) => ({
     name,
     categories: categories.filter(category => getAgeGroup(category) === name)
   }));
@@ -871,7 +866,6 @@ export default function AdminDashboard() {
                 <div className="w-px h-6 bg-border mx-1 shrink-0" />
                 {timerGroups.map(group => {
                   const allSel = group.categories.length > 0 && group.categories.every(c => selectedTimerCategoryIds.includes(c.id));
-                  const shortName = group.name.split(' ')[0];
                   return (
                     <button
                       key={group.name}
@@ -882,7 +876,7 @@ export default function AdminDashboard() {
                           : 'bg-secondary hover:bg-secondary/80 text-foreground border-border'
                       }`}
                     >
-                      {allSel ? '✓ ' : ''}{shortName}
+                      {allSel ? '✓ ' : ''}{group.name}
                     </button>
                   );
                 })}

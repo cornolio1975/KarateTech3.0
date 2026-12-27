@@ -1,16 +1,66 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { ShieldAlert, Play, Pause, Square, Clock, List, RefreshCw } from 'lucide-react';
+import { Play, Pause, Clock, List, RefreshCw, Settings } from 'lucide-react';
 import { recordTimerEvent } from '@/lib/scoringEngine';
 import { useTournament } from '@/context/TournamentContext';
+import { db } from '@/db/dbClient';
+import type { Category } from '@/db/types';
+import { MATCH_TIMER_GROUPS, MATCH_TIMER_PRESETS, categoryMatchDuration, formatMatchTimer, matchTimerGroup } from '@/lib/matchTimers';
 import PageHeader from '@/components/PageHeader';
 
 export default function TimerConsolePage() {
-  const { tournamentName } = useTournament();
+  const { activeTournamentId } = useTournament();
+  return <TimerConsole key={activeTournamentId ?? 'default'} />;
+}
+
+function TimerConsole() {
+  const { userRole } = useTournament();
   const [mounted, setMounted] = useState(false);
-  const [activeTab, setActiveTab] = useState<'timer' | 'events' | 'config'>('timer');
-  const [tatamiId, setTatamiId] = useState<string>('1');
+  const [activeTab, setActiveTab] = useState<'timer' | 'events' | 'config'>('config');
+  const tatamiId = '1';
+
+  const [categories, setCategories] = useState<Category[] | null>(null);
+  const [selection, setSelection] = useState<Record<number, number>>({});
+  const [savingGroup, setSavingGroup] = useState<number | null>(null);
+  const [saveStatus, setSaveStatus] = useState('');
+  const [loadError, setLoadError] = useState(false);
+  const canSave = userRole === 'Admin' || userRole === 'Co-Admin' || userRole === 'Superadmin';
+
+  useEffect(() => {
+    let current = true;
+    db.categories.list().then(items => {
+      if (current) setCategories(items);
+    }).catch(() => {
+      if (current) setLoadError(true);
+    });
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  const saveGroup = async (index: number, groupCategories: Category[], seconds: number) => {
+    setSavingGroup(index);
+    setSaveStatus('');
+    const updatedAt = new Date().toISOString();
+    const results = await Promise.allSettled(groupCategories.map(category =>
+      db.categories.update(category.id, {
+        category_timer_seconds: seconds,
+        category_timer_source: 'category',
+        category_timer_updated_at: updatedAt,
+      })
+    ));
+    const saved = new Map(results.flatMap(result =>
+      result.status === 'fulfilled' && result.value.category_timer_seconds === seconds
+        ? [[result.value.id, result.value] as const]
+        : []
+    ));
+    setCategories(previous => previous?.map(category => saved.get(category.id) ?? category) ?? null);
+    setSaveStatus(saved.size === groupCategories.length
+      ? `Saved ${formatMatchTimer(seconds)} for ${saved.size} categories.`
+      : `Saved ${saved.size} of ${groupCategories.length} categories. Review category locks or connectivity and retry.`);
+    setSavingGroup(null);
+  };
 
   // Dummy values for demonstration
   const activeBoutId = 'live-bout-123';
@@ -66,12 +116,13 @@ export default function TimerConsolePage() {
         {/* KT3.0 Tab Bar */}
         <div className="flex items-center gap-0 overflow-x-auto scrollbar-none border-b border-white/10 mb-8">
           {[
+            { id: 'config', label: 'Match Timer Setup', icon: <Settings className="h-4 w-4" /> },
             { id: 'timer', label: 'Bout Timer', icon: <Clock className="h-4 w-4" /> },
             { id: 'events', label: 'Time Events', icon: <List className="h-4 w-4" /> },
           ].map((tab) => (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
+              onClick={() => setActiveTab(tab.id as typeof activeTab)}
               className={`
                 flex items-center gap-2 px-6 py-4 text-sm font-bold
                 whitespace-nowrap border-b-2 transition-all duration-150
@@ -87,7 +138,68 @@ export default function TimerConsolePage() {
           ))}
         </div>
 
-        {activeTab === 'timer' ? (
+        {activeTab === 'config' ? (
+          <section>
+            <h2 className="text-xl font-bold mb-2">Match durations by category</h2>
+            <p className="text-gray-400 mb-5">Save a duration for each group. Both scoring consoles apply it when a new bout opens.</p>
+            {loadError ? <p role="alert">Could not load categories.</p> : categories === null ? <p>Loading categories…</p> : (
+              <div className="grid gap-4 md:grid-cols-2">
+                {MATCH_TIMER_GROUPS.map((group, index) => {
+                  const members = categories.filter(category => matchTimerGroup(category) === index);
+                  const durations = [...new Set(members.map(category => categoryMatchDuration(category)!))];
+                  const [uniformDuration] = durations;
+                  const seconds = selection[index] ?? (
+                    MATCH_TIMER_PRESETS.some(preset => preset === uniformDuration) && durations.length === 1
+                      ? uniformDuration
+                      : group.defaultSeconds
+                  );
+                  return (
+                    <article key={group.label} className="rounded-2xl border border-white/10 bg-white/5 p-5">
+                      <h3 className="font-bold">{group.label}</h3>
+                      <p className="mt-1 text-sm text-gray-400">
+                        {members.length} categories · {durations.length > 1 ? 'Mixed durations' : formatMatchTimer(uniformDuration ?? group.defaultSeconds)}
+                      </p>
+                      <div className="mt-4 flex flex-wrap items-end gap-3">
+                        <label className="grid gap-1 text-sm">
+                          Duration
+                          <select
+                            className="rounded-lg border border-white/20 bg-gray-900 p-2"
+                            value={seconds}
+                            onChange={event => setSelection(previous => ({ ...previous, [index]: Number(event.target.value) }))}
+                            disabled={!canSave || savingGroup !== null || !members.length}
+                          >
+                            {MATCH_TIMER_PRESETS.map(preset => <option key={preset} value={preset}>{formatMatchTimer(preset)}</option>)}
+                          </select>
+                        </label>
+                        <button
+                          className="rounded-lg bg-yellow-400 px-4 py-2 font-bold text-black disabled:opacity-50"
+                          onClick={() => void saveGroup(index, members, seconds)}
+                          disabled={!canSave || savingGroup !== null || !members.length}
+                        >
+                          {savingGroup === index ? 'Saving…' : 'Save Group'}
+                        </button>
+                      </div>
+                      {!!members.length && (
+                        <details className="mt-4 text-sm text-gray-300">
+                          <summary className="cursor-pointer">View categories</summary>
+                          <ul className="mt-2 max-h-60 overflow-y-auto">
+                            {members.map(category => (
+                              <li key={category.id} className="flex justify-between gap-3 py-1">
+                                <span>{category.name}</span>
+                                <span>{formatMatchTimer(categoryMatchDuration(category)!)}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+            <p role="status" className="mt-4">{saveStatus}</p>
+          </section>
+        ) : activeTab === 'timer' ? (
           <div className="max-w-3xl mx-auto">
             <div className="bg-white/[0.02] border border-white/5 rounded-3xl p-12 text-center backdrop-blur-md mb-8">
               <div className="text-[10rem] font-black leading-none font-mono tracking-tighter mb-8 text-white drop-shadow-2xl">
