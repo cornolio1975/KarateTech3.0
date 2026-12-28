@@ -1,3 +1,5 @@
+import type { BoutReviewEntry } from '@/lib/boutReview';
+
 export interface Country {
   code: string; // ISO Code e.g. MAS, SGP
   name: string;
@@ -218,6 +220,7 @@ export interface Bout {
   victory_method?: string;
   points_aka_history?: string;
   points_ao_history?: string;
+  review_log?: BoutReviewEntry[] | null;
   timer_seconds?: number;
   timer_active?: boolean;
   notes?: string;

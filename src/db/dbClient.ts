@@ -1,3 +1,4 @@
+import { officialBoutScores, validateScoreCorrection, type BoutReviewEntry } from '@/lib/boutReview';
 import { createClient } from '@/utils/supabase/client';
 import { mockStore } from './mockStore';
 import { 
@@ -1152,6 +1153,67 @@ export const dbOriginal = {
 
   // 12. Bouts & Brackets
   bouts: {
+    appendReview: async (expected: Bout, entry: BoutReviewEntry, tournamentId = getActiveTournamentIdSync()): Promise<Bout> => {
+      if (!tournamentId || (expected.tournament_id && expected.tournament_id !== tournamentId)
+        || (activeTournamentDb && activeTournamentDb.tournament.id !== tournamentId)) {
+        throw new Error('Open the tournament that owns this bout before saving.');
+      }
+      const correction = entry.kind === 'Correction';
+      const updates: Pick<Bout, 'review_log'> & Partial<Pick<Bout, 'score_a' | 'score_b' | 'total_score_a' | 'total_score_b'>> = {
+        review_log: [...(expected.review_log ?? []), entry],
+      };
+      if (correction) {
+        validateScoreCorrection(expected, entry.after[0], entry.after[1], entry.discipline);
+        if (entry.discipline === 'Kata') {
+          [updates.total_score_a, updates.total_score_b] = entry.after;
+          [updates.score_a, updates.score_b] = entry.after.map(Math.round);
+        } else {
+          [updates.score_a, updates.score_b] = entry.after;
+        }
+      }
+
+      if (!activeTournamentDb && supabase) {
+        await verifyCategoryLock(expected.category_id);
+        let query = supabase.from('bouts').update(updates)
+          .eq('id', expected.id)
+          .eq('tournament_id', tournamentId)
+          .eq('status', expected.status)
+          .eq('score_a', expected.score_a)
+          .eq('score_b', expected.score_b);
+        if (correction && entry.discipline === 'Kata') {
+          query = expected.total_score_a == null ? query.is('total_score_a', null) : query.eq('total_score_a', expected.total_score_a);
+          query = expected.total_score_b == null ? query.is('total_score_b', null) : query.eq('total_score_b', expected.total_score_b);
+        }
+        query = expected.winner_id ? query.eq('winner_id', expected.winner_id) : query.is('winner_id', null);
+        query = expected.review_log ? query.eq('review_log', JSON.stringify(expected.review_log)) : query.is('review_log', null);
+        const { data, error } = await query.select().maybeSingle();
+        if (error) throw new Error(describeError(error));
+        if (!data) throw new Error('The bout changed since it was loaded. Refresh and try again.');
+        return data;
+      }
+
+      const snapshot = activeTournamentDb;
+      if (!snapshot) throw new Error('Tournament storage is unavailable.');
+      const current = snapshot.bouts.find(bout => bout.id === expected.id);
+      if (!current || current.status !== expected.status || current.score_a !== expected.score_a
+        || current.score_b !== expected.score_b || current.winner_id !== expected.winner_id
+        || (correction && officialBoutScores(current, entry.discipline).some((value, side) => value !== entry.before[side]))
+        || JSON.stringify(current.review_log ?? []) !== JSON.stringify(expected.review_log ?? [])) {
+        throw new Error('The bout changed since it was loaded. Refresh and try again.');
+      }
+      const updated = { ...current, ...updates };
+      const previousBouts = snapshot.bouts;
+      const updatedBouts = previousBouts.map(bout => bout.id === updated.id ? updated : bout);
+      snapshot.bouts = updatedBouts;
+      try {
+        await localStore.saveTournament(snapshot);
+      } catch (error) {
+        if (snapshot.bouts === updatedBouts) snapshot.bouts = previousBouts;
+        throw error;
+      }
+      return updated;
+    },
+
     list: async (): Promise<Bout[]> => {
       // ISOLATION: Route through active tournament DB to prevent cross-tournament leakage
       if (activeTournamentDb) {

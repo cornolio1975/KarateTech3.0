@@ -1,10 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { resolveActiveTournamentDb, supabase } from '@/db/dbClient';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { db, resolveActiveTournamentDb, supabase } from '@/db/dbClient';
 import { isKumiteCategory, type Bout, type Category, type Participant } from '@/db/types';
 import { useTournament } from '@/context/TournamentContext';
-import { officialBoutScores, savedPointHistory, type BoutReviewEntry } from '@/lib/boutReview';
+import { officialBoutScores, savedPointHistory, validateScoreCorrection, type BoutReviewEntry } from '@/lib/boutReview';
 import { loadBoutReviewEvents, type BoutTimelineEvent } from '@/lib/boutReviewEvents';
 import { formatMatchTimer } from '@/lib/matchTimers';
 import PageHeader from '@/components/PageHeader';
@@ -20,17 +20,19 @@ export default function TournamentBoutRecords({ supervisor = false }: { supervis
 }
 
 function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
-  const { activeTournamentId, userRole, tatamiId, takeoverTatami } = useTournament();
+  const { activeTournamentId, userRole, userEmail, tatamiId, takeoverTatami } = useTournament();
   const operatorTatami = takeoverTatami || tatamiId;
   const title = supervisor ? 'Score Supervisor Console' : 'Referee Console';
   const [tab, setTab] = useState<(typeof supervisorTabs)[number]>('Live Monitor');
-  const [data, setData] = useState<{ bouts: Bout[]; categories: Category[]; participants: Pick<Participant, 'id' | 'full_name'>[] } | null>(null);
+  const [data, setData] = useState<{ local: boolean; bouts: Bout[]; categories: Category[]; participants: Pick<Participant, 'id' | 'full_name'>[] } | null>(null);
   const [selectedId, setSelectedId] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [kind, setKind] = useState('All events');
   const [remote, setRemote] = useState<{ boutId?: string; events: BoutTimelineEvent[]; failed: string[] } | null>(null);
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [correctionMessage, setCorrectionMessage] = useState('');
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
@@ -41,6 +43,7 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
         const local = await resolveActiveTournamentDb();
         if (local?.tournament.id === activeTournamentId) {
           if (current) setData({
+            local: true,
             bouts: (local.bouts ?? []).filter(bout => !bout.tournament_id || bout.tournament_id === activeTournamentId),
             categories: local.categories ?? [],
             participants: local.participants ?? [],
@@ -54,7 +57,7 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
           supabase.from('participants').select('id,full_name').eq('tournament_id', activeTournamentId),
         ]);
         if (bouts.error || categories.error || participants.error) throw new Error('Could not load tournament bouts.');
-        if (current) setData({ bouts: bouts.data ?? [], categories: categories.data ?? [], participants: participants.data ?? [] });
+        if (current) setData({ local: false, bouts: bouts.data ?? [], categories: categories.data ?? [], participants: participants.data ?? [] });
       } catch {
         if (current) setError('Could not load tournament bouts. Refresh records to try again.');
       }
@@ -72,8 +75,49 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
     ?? (visibleBouts.length === 1 ? visibleBouts[0] : undefined);
   const category = data?.categories.find(item => item.id === bout?.category_id);
   const discipline = isKumiteCategory(category) ? 'Kumite' : 'Kata';
-  const scores = bout ? officialBoutScores(bout, discipline) : [0, 0];
+  const scores: [number, number] = bout ? officialBoutScores(bout, discipline) : [0, 0];
   const boutTatami = bout?.tatami?.match(/\d+/)?.[0];
+
+  const mayCorrect = supervisor && Boolean(userEmail && category && bout?.status === 'Completed' && bout.winner_id)
+    && (userRole === 'Admin' || userRole === 'Superadmin'
+      || (userRole === 'Co-Admin' && Boolean(operatorTatami) && String(operatorTatami) === boutTatami));
+
+  const correctionStorageReady = Boolean(data?.local || (bout && 'review_log' in bout
+    && (discipline === 'Kumite' || ('total_score_a' in bout && 'total_score_b' in bout))));
+
+  async function saveCorrection(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeTournamentId || !bout || !mayCorrect || !correctionStorageReady || saving) return;
+    setError('');
+    setCorrectionMessage('');
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const text = String(fields.get('reason') ?? '').trim();
+    if (!text || text.length > 1000) {
+      setError('Enter a correction reason of 1 to 1,000 characters.');
+      return;
+    }
+    const aka = Number.parseFloat(String(fields.get('aka') ?? ''));
+    const ao = Number.parseFloat(String(fields.get('ao') ?? ''));
+    setSaving(true);
+    try {
+      validateScoreCorrection(bout, aka, ao, discipline);
+      const updated = await db.bouts.appendReview(bout, {
+        id: crypto.randomUUID(), kind: 'Correction', at: new Date().toISOString(),
+        actor: userEmail, text, discipline, before: scores, after: [aka, ao],
+      }, activeTournamentId);
+      setData(previous => previous && {
+        ...previous,
+        bouts: previous.bouts.map(item => item.id === updated.id ? updated : item),
+      });
+      form.reset();
+      setCorrectionMessage('Corrected score saved.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not save the score correction.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   useEffect(() => {
     let current = true;
@@ -101,7 +145,7 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
     ...reviewLog.map(entry => ({
       ...entry,
       text: entry.kind === 'Correction'
-        ? `${entry.before.join('–')} → ${entry.after.join('–')} · ${entry.text}`
+        ? `${entry.before.join('–')} → ${entry.after.join('–')} · ${entry.text} · ${entry.actor}`
         : entry.text,
     })),
     ...(selectedEvents?.events ?? []),
@@ -120,7 +164,7 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
       <PageHeader title={title} breadcrumbs={[{ label: 'Scoring', href: '/dashboard/operator' }, { label: title }]} />
       <main className="mx-auto max-w-5xl space-y-5 p-4 md:p-6">
         {!activeTournamentId ? <p>Open a tournament to recall its bouts.</p> : (
-          <section className="grid min-w-0 grid-cols-1 gap-3 rounded-xl border border-border p-4 sm:grid-cols-2">
+          <fieldset disabled={saving} className="grid min-w-0 grid-cols-1 gap-3 rounded-xl border border-border p-4 sm:grid-cols-2">
             <label className="grid min-w-0 gap-1">Bout status
               <select className={inputClass} value={statusFilter} onChange={event => { setStatusFilter(event.target.value); setSelectedId(''); }}>
                 {['All', 'Scheduled', 'Running', 'Completed', 'Walkover'].map(status => <option key={status}>{status}</option>)}
@@ -135,6 +179,7 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
             <label className="grid min-w-0 gap-1 sm:col-span-2">Bout
               <select className={inputClass} value={bout?.id ?? ''} disabled={!visibleBouts.length} onChange={event => {
                 setSelectedId(event.target.value);
+                setCorrectionMessage('');
                 setRemote(null);
                 setKind('All events');
               }}>
@@ -147,7 +192,7 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
               </select>
             </label>
             <button type="button" className={buttonClass} onClick={refresh}>Refresh records</button>
-          </section>
+          </fieldset>
         )}
         {error && <p role="alert">{error}</p>}
         {supervisor && (
@@ -184,6 +229,30 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
                   : 'The recorded winner matches the bout lineup.'}</p>
               </section>
             )}
+
+            {supervisor && tab === 'Corrections' && (
+              mayCorrect && correctionStorageReady ? (
+                <form key={`${bout.id}-${scores.join('-')}`} onSubmit={saveCorrection} className="space-y-3 rounded-xl border border-border p-4">
+                  <h2 className="text-lg font-bold">Correct saved score</h2>
+                  <p>Enter the official totals and the reason for the change. If the correction changes the winner, review the bracket before updating the result.</p>
+                  <fieldset disabled={saving} className="grid min-w-0 gap-3 sm:grid-cols-2">
+                    <label className="grid min-w-0 gap-1">AKA score
+                      <input className={inputClass} name="aka" type="number" min="0" step={discipline === 'Kata' ? 'any' : 1} defaultValue={scores[0]} required />
+                    </label>
+                    <label className="grid min-w-0 gap-1">AO score
+                      <input className={inputClass} name="ao" type="number" min="0" step={discipline === 'Kata' ? 'any' : 1} defaultValue={scores[1]} required />
+                    </label>
+                    <label className="grid min-w-0 gap-1 sm:col-span-2">Correction reason
+                      <textarea className={inputClass} name="reason" maxLength={1000} rows={3} required />
+                    </label>
+                    <button className={buttonClass} type="submit">{saving ? 'Saving…' : 'Save corrected score'}</button>
+                  </fieldset>
+                </form>
+              ) : <p>{mayCorrect
+                ? 'This tournament database needs the score correction history update before corrections can be saved.'
+                : 'Score corrections are available to authorized staff for completed bouts with a recorded winner.'}</p>
+            )}
+            {tab === 'Corrections' && correctionMessage && <p role="status">{correctionMessage}</p>}
 
             {showEvents && <section className="space-y-3 rounded-xl border border-border p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
