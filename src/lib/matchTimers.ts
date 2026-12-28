@@ -1,18 +1,20 @@
-import type { Bout, Category } from '@/db/types';
+import { isKumiteCategory, type Bout, type Category } from '@/db/types';
 
 export const MATCH_TIMER_PRESETS = [60, 90, 120, 180] as const;
 
 export const MATCH_TIMER_GROUPS = [
-  { label: 'U12 & U14', defaultSeconds: 120 },
-  { label: 'All other categories', defaultSeconds: 180 },
+  { label: 'U14 and younger', defaultSeconds: 120 },
+  { label: 'All other Kumite categories', defaultSeconds: 180 },
 ] as const;
 
 export function matchTimerGroup(category: Category): 0 | 1 {
   const underAge = category.name.match(/\b(?:u|under)[\s._–-]*(\d{1,2})\b/i);
-  if (underAge) return ['12', '14'].includes(underAge[1]) ? 0 : 1;
+  if (underAge) return Number(underAge[1]) <= 14 ? 0 : 1;
+  const ageRange = category.name.match(/\b(\d{1,2})\s*(?:[-–—/&]|to|and)\s*(\d{1,2})(?![\d.])(?:\s*(?:years?|yrs?|y\.?o\.?)\b|(?=\s+(?:male|female|boys?|girls?)\b))/i);
+  if (ageRange && Number(ageRange[1]) <= Number(ageRange[2]) && Number(ageRange[2]) <= 13) return 0;
   const isYouthRange = (category.min_age === 10 && category.max_age === 12)
     || (category.min_age === 12 && category.max_age === 14);
-  return category.max_age === 11 || category.max_age === 13 || isYouthRange ? 0 : 1;
+  return (category.max_age > 0 && category.max_age <= 13) || isYouthRange ? 0 : 1;
 }
 
 export function formatMatchTimer(seconds: number) {
@@ -20,7 +22,7 @@ export function formatMatchTimer(seconds: number) {
 }
 
 export function categoryMatchDuration(category?: Category | null): number | undefined {
-  if (!category) return undefined;
+  if (!category || !isKumiteCategory(category)) return undefined;
   const legacyDuration = (category as Category & { time_duration?: number }).time_duration;
   return category.category_timer_seconds || legacyDuration || MATCH_TIMER_GROUPS[matchTimerGroup(category)].defaultSeconds;
 }

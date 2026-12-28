@@ -33,7 +33,9 @@ describe('match timer setup', () => {
     ['Female Under-14 Kumite', 13, 0],
     ['Youth Girls', 13, 0],
     ['U.14 Female', 14, 0],
-    ['U10 Male', 9, 1],
+    ['U10 Male', 9, 0],
+    ['8&9 Female Kumite', 9, 0],
+    ['8 & 9 Female Kumite', 0, 0],
     ['Cadet Male', 15, 1],
     ['Junior Female', 17, 1],
     ['U21 Female', 20, 1],
@@ -48,6 +50,13 @@ describe('match timer setup', () => {
     expect(loadMatchTimer(bout, { ...category, category_timer_seconds: 90 })).toBe(90);
   });
 
+  it('loads 2:00 for the 8–9 female division on a fresh or legacy unstarted bout', () => {
+    const girls = { ...category, name: '8&9 Female Kumite', min_age: 8, max_age: 9 };
+    expect(loadMatchTimer(bout, girls)).toBe(120);
+    expect(loadMatchTimer({ ...bout, status: 'Running', timer_active: false }, girls)).toBe(120);
+    expect(loadMatchTimer(bout, { ...girls, category_timer_seconds: 90 })).toBe(90);
+  });
+
   it('handles youth age ranges imported with inclusive division labels', () => {
     expect(matchTimerGroup({ ...category, name: 'Girls 12–14', min_age: 12, max_age: 14 })).toBe(0);
     expect(matchTimerGroup({ ...category, name: 'Boys 10–12', min_age: 10, max_age: 12 })).toBe(0);
@@ -59,6 +68,20 @@ describe('match timer setup', () => {
     expect(loadMatchTimer(legacyBout, { ...category, category_timer_seconds: 90 })).toBe(90);
     expect(loadMatchTimer({ ...legacyBout, timer_active: true }, category)).toBe(180);
     expect(loadMatchTimer({ ...legacyBout, score_a: 1 }, category)).toBe(180);
+  });
+
+  it.each(['Kata', 'Team Kata'] as const)('ignores presets already saved for %s', discipline => {
+    const kata = { ...category, discipline, category_timer_seconds: 90 };
+    expect(categoryMatchDuration(kata)).toBeUndefined();
+    expect(loadMatchTimer(bout, kata)).toBe(180);
+  });
+
+  it('ignores presets for older Kata categories identified by name', () => {
+    expect(categoryMatchDuration({ ...category, name: 'U14 Female Kata' })).toBeUndefined();
+  });
+
+  it('applies presets to Team Kumite', () => {
+    expect(categoryMatchDuration({ ...category, discipline: 'Team Kumite', category_timer_seconds: 90 })).toBe(90);
   });
 
   it('preserves a paused, active, or finished bout clock including zero', () => {

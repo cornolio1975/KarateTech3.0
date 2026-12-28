@@ -1,6 +1,6 @@
 'use client';
 
-import { MATCH_TIMER_GROUPS, matchTimerGroup } from '@/lib/matchTimers';
+import { MATCH_TIMER_GROUPS, categoryMatchDuration, matchTimerGroup } from '@/lib/matchTimers';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -278,9 +278,10 @@ export default function AdminDashboard() {
   };
 
   const getAgeGroup = (category: Category) => MATCH_TIMER_GROUPS[matchTimerGroup(category)].label;
+  const timerCategories = categories.filter(isKumiteCategory);
   const timerGroups = MATCH_TIMER_GROUPS.map(({ label: name }) => ({
     name,
-    categories: categories.filter(category => getAgeGroup(category) === name)
+    categories: timerCategories.filter(category => getAgeGroup(category) === name)
   }));
 
   const selectedTimerSeconds = timerPreset === 'custom'
@@ -297,7 +298,7 @@ export default function AdminDashboard() {
   };
 
   const applyCategoryTimer = async () => {
-    const selectedCategories = categories.filter(category => selectedTimerCategoryIds.includes(category.id));
+    const selectedCategories = timerCategories.filter(category => selectedTimerCategoryIds.includes(category.id));
     if (selectedCategories.length === 0 || selectedTimerSeconds <= 0) return;
     if (overwriteTimers && selectedCategories.some(category => category.category_timer_seconds) && !window.confirm('Some selected categories already have timers. Do you want to overwrite them?')) return;
     const categoriesToUpdate = overwriteTimers ? selectedCategories : selectedCategories.filter(category => !category.category_timer_seconds);
@@ -329,6 +330,7 @@ export default function AdminDashboard() {
   };
 
   const updateSingleCategoryTimer = async (category: Category, timerSeconds: number) => {
+    if (!isKumiteCategory(category)) return;
     const updatedAt = new Date().toISOString();
     try {
       await db.categories.update(category.id, { category_timer_seconds: timerSeconds, category_timer_source: 'category', category_timer_updated_at: updatedAt });
@@ -827,7 +829,7 @@ export default function AdminDashboard() {
               <div>
                 <h2 className="text-base font-black text-foreground flex items-center gap-2">
                   <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-indigo-500/20 text-indigo-400 text-sm">⏱</span>
-                  Category Timer Setup
+                  Kumite Category Timer Setup
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   Select age groups, choose a duration and apply in one tap. Tatami operators get the timer automatically on match load.
@@ -852,7 +854,7 @@ export default function AdminDashboard() {
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mr-1 shrink-0">Quick:</span>
                 <button
-                  onClick={() => setSelectedTimerCategoryIds(categories.map(c => c.id))}
+                  onClick={() => setSelectedTimerCategoryIds(timerCategories.map(c => c.id))}
                   className="min-h-9 px-3.5 bg-secondary hover:bg-secondary/80 border border-border rounded-lg text-xs font-black uppercase tracking-wider transition cursor-pointer"
                 >
                   Select All
@@ -1082,8 +1084,9 @@ export default function AdminDashboard() {
                     <th className="p-3 w-10">
                       <input
                         type="checkbox"
-                        checked={categories.length > 0 && categories.every(c => selectedTimerCategoryIds.includes(c.id))}
-                        onChange={e => setSelectedTimerCategoryIds(e.target.checked ? categories.map(c => c.id) : [])}
+                        checked={timerCategories.length > 0 && timerCategories.every(c => selectedTimerCategoryIds.includes(c.id))}
+                        disabled={!timerCategories.length}
+                        onChange={e => setSelectedTimerCategoryIds(e.target.checked ? timerCategories.map(c => c.id) : [])}
                         className="h-4 w-4 accent-indigo-500 cursor-pointer"
                         title="Select all for timer"
                       />
@@ -1110,7 +1113,7 @@ export default function AdminDashboard() {
                     const assignedTatami = activeLock ? activeLock.tatami : ((cat as any).assigned_tatami || null);
                     const isLocked = !!activeLock || (cat as any).status === 'Locked';
                     const isKumite = isKumiteCategory(cat);
-                    const isRowSelected = selectedTimerCategoryIds.includes(cat.id);
+                    const isRowSelected = isKumite && selectedTimerCategoryIds.includes(cat.id);
 
                     let stateLabel = 'AVAILABLE';
                     let stateColor = 'bg-slate-500/10 text-slate-400 border-slate-500/20';
@@ -1128,7 +1131,7 @@ export default function AdminDashboard() {
                     return (
                       <tr key={cat.id} className={`transition-colors ${isRowSelected ? 'bg-indigo-500/5' : 'hover:bg-secondary/30'}`}>
                         <td className="p-3">
-                          <input
+                          {isKumite && <input
                             type="checkbox"
                             checked={isRowSelected}
                             onChange={e => setSelectedTimerCategoryIds(prev =>
@@ -1137,10 +1140,10 @@ export default function AdminDashboard() {
                                 : prev.filter(id => id !== cat.id)
                             )}
                             className="h-4 w-4 accent-indigo-500 cursor-pointer"
-                          />
+                          />}
                         </td>
                         <td className="p-3 font-bold text-foreground">{cat.name}</td>
-                        <td className="p-3 text-muted-foreground text-[11px]">{getAgeGroup(cat)}</td>
+                        <td className="p-3 text-muted-foreground text-[11px]">{isKumite ? getAgeGroup(cat) : '—'}</td>
                         <td className="p-3">
                           <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
                             isKumite ? 'bg-red-500/10 text-red-400' : 'bg-blue-500/10 text-blue-400'
@@ -1149,8 +1152,8 @@ export default function AdminDashboard() {
                           </span>
                         </td>
                         <td className="p-3">
-                          <select
-                            value={String(cat.category_timer_seconds || 180)}
+                          {isKumite ? <select
+                            value={String(categoryMatchDuration(cat))}
                             onChange={e => updateSingleCategoryTimer(cat, Number(e.target.value))}
                             className="min-h-9 rounded-md bg-secondary border border-border px-2 text-xs font-bold text-foreground cursor-pointer"
                           >
@@ -1158,7 +1161,7 @@ export default function AdminDashboard() {
                             <option value="120">2:00</option>
                             <option value="90">1:30</option>
                             <option value="60">1:00</option>
-                          </select>
+                          </select> : '—'}
                         </td>
                         <td className="p-3">
                           {assignedTatami ? (
