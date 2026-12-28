@@ -272,7 +272,10 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
                     </li>
                   ))}
                 </ul>
-              ) : (selectedEvents || tab === 'Corrections') && <p>{tab === 'Corrections' ? 'No saved corrections for this bout.' : 'No saved events for this view.'}</p>}
+              ) : tab === 'Corrections' ? <p>No saved corrections for this bout.</p>
+                : selectedEvents && (tab === 'Judge Signals'
+                  ? !selectedEvents.failed.includes('Judge signals')
+                  : !selectedEvents.failed.length) && <p>No saved events for this view.</p>}
             </section>}
           </>
         )}

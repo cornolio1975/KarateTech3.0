@@ -48,7 +48,12 @@ export async function GET(request: Request) {
   if (acceptedParam === 'true') signalQuery = signalQuery.eq('accepted', true);
   if (acceptedParam === 'false') signalQuery = signalQuery.eq('accepted', false);
 
-  const [{ data: auditRows }, { data: signalRows }] = await Promise.all([auditQuery, signalQuery]);
+  const [auditResult, signalResult] = await Promise.all([auditQuery, signalQuery]);
+  if (auditResult.error || signalResult.error) {
+    return NextResponse.json({ success: false, error: 'Wireless audit records are temporarily unavailable.' }, { status: 503 });
+  }
+  const auditRows = auditResult.data;
+  const signalRows = signalResult.data;
 
   const filterText = (row: Record<string, unknown>) =>
     !search || JSON.stringify(row).toLowerCase().includes(search);
