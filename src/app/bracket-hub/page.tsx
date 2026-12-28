@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { loadMatchTimer } from '@/lib/matchTimers';
 import { db } from '@/db/dbClient';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -95,8 +96,15 @@ export default function BracketHubPage() {
   const startMatch = async (bout: Bout) => {
     if (!canModify) return;
     try {
-      await db.bouts.updateBoutState(bout.id, { status: 'Running' });
-      const currentCategory = categories.find(c => c.id === selectedCatId);
+      const currentCategory = (await db.categories.list()).find(category => category.id === bout.category_id);
+      if (bout.status === 'Scheduled') {
+        await db.bouts.updateBoutState(bout.id, {
+          status: 'Running',
+          ...(currentCategory && !isKataCategory(currentCategory)
+            ? { timer_seconds: loadMatchTimer(bout, currentCategory), timer_active: false }
+            : {}),
+        });
+      }
       if (currentCategory) {
         const targetUrl = isKataCategory(currentCategory) 
           ? `/dashboard/kata-control?boutId=${bout.id}` 

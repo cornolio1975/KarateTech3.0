@@ -7,7 +7,7 @@ import { recordTimerEvent } from '@/lib/scoringEngine';
 import { useTournament } from '@/context/TournamentContext';
 import { db } from '@/db/dbClient';
 import type { Category } from '@/db/types';
-import { MATCH_TIMER_GROUPS, MATCH_TIMER_PRESETS, categoryMatchDuration, formatMatchTimer, matchTimerGroup } from '@/lib/matchTimers';
+import { MATCH_TIMER_GROUPS, MATCH_TIMER_PRESETS, categoryMatchDuration, formatMatchTimer, loadMatchTimer, matchTimerGroup } from '@/lib/matchTimers';
 import PageHeader from '@/components/PageHeader';
 
 export default function TimerConsolePage() {
@@ -19,12 +19,12 @@ function TimerConsole() {
   const { userRole } = useTournament();
   const [mounted, setMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<'timer' | 'events' | 'config'>('config');
-  const tatamiId = '1';
-  const { activeBoutId, activeTournamentId, hasActiveBout } = useLiveScoringContext(tatamiId);
+  const { activeBout, activeBoutId, activeTournamentId, effectiveTatami: tatamiId, hasActiveBout, refresh } = useLiveScoringContext();
 
   const [categories, setCategories] = useState<Category[] | null>(null);
   const [selection, setSelection] = useState<Record<number, number>>({});
-  const [savingGroup, setSavingGroup] = useState<number | null>(null);
+  const [categorySelections, setCategorySelections] = useState<Record<string, number>>({});
+  const [savingTarget, setSavingTarget] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState('');
   const [loadError, setLoadError] = useState(false);
   const canSave = userRole === 'Admin' || userRole === 'Co-Admin' || userRole === 'Superadmin';
@@ -41,11 +41,12 @@ function TimerConsole() {
     };
   }, []);
 
-  const saveGroup = async (index: number, groupCategories: Category[], seconds: number) => {
-    setSavingGroup(index);
+  const saveDurations = async (target: string, selectedCategories: Category[], seconds: number, label?: string) => {
+    if (!canSave || savingTarget !== null) return;
+    setSavingTarget(target);
     setSaveStatus('');
     const updatedAt = new Date().toISOString();
-    const results = await Promise.allSettled(groupCategories.map(category =>
+    const results = await Promise.allSettled(selectedCategories.map(category =>
       db.categories.update(category.id, {
         category_timer_seconds: seconds,
         category_timer_source: 'category',
@@ -58,41 +59,38 @@ function TimerConsole() {
         : []
     ));
     setCategories(previous => previous?.map(category => saved.get(category.id) ?? category) ?? null);
-    setSaveStatus(saved.size === groupCategories.length
-      ? `Saved ${formatMatchTimer(seconds)} for ${saved.size} categories.`
-      : `Saved ${saved.size} of ${groupCategories.length} categories. Review category locks or connectivity and retry.`);
-    setSavingGroup(null);
+    setCategorySelections(previous => Object.fromEntries(
+      Object.entries(previous).filter(([id]) => !saved.has(id))
+    ));
+    setSaveStatus(saved.size === selectedCategories.length
+      ? `Saved ${formatMatchTimer(seconds)} for ${label ?? `${saved.size} categories`}.`
+      : `Saved ${saved.size} of ${selectedCategories.length} categories. Review category locks or connectivity and retry.`);
+    setSavingTarget(null);
   };
 
-  const [timeLeft, setTimeLeft] = useState(180); // 3 minutes
-  const [isRunning, setIsRunning] = useState(false);
+  const activeCategory = categories?.find(category => category.id === activeBout?.category_id);
+  const initialTime = activeBout ? loadMatchTimer(activeBout, activeCategory) : null;
+  const resetDuration = categoryMatchDuration(activeCategory) ?? initialTime;
+  const [timerOverride, setTimerOverride] = useState<{ boutId: string; seconds: number; running: boolean } | null>(null);
+  const currentOverride = timerOverride?.boutId === activeBoutId ? timerOverride : null;
+  const timeLeft = currentOverride?.seconds ?? initialTime;
+  const isRunning = currentOverride?.running ?? Boolean(activeBout?.timer_active);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
   const handleTimerAction = async (action: 'START' | 'STOP' | 'RESET') => {
-    if (!hasActiveBout || !activeBoutId || !activeTournamentId) return;
-    if (action === 'START') setIsRunning(true);
-    if (action === 'STOP') setIsRunning(false);
-    if (action === 'RESET') {
-      setIsRunning(false);
-      setTimeLeft(180);
-    }
-    
+    if (!hasActiveBout || !activeBoutId || !activeTournamentId || timeLeft === null || resetDuration === null) return;
+    const seconds = action === 'RESET' ? resetDuration : timeLeft;
     await recordTimerEvent({
       tournamentId: activeTournamentId,
       boutId: activeBoutId,
       tatamiId,
       eventType: action,
-      remainingSeconds: action === 'RESET' ? 180 : timeLeft,
+      remainingSeconds: seconds,
     });
-  };
-
-  const formatTime = (seconds: number) => {
-    const m = Math.floor(seconds / 60);
-    const s = seconds % 60;
-    return `${m}:${s.toString().padStart(2, '0')}`;
+    setTimerOverride({ boutId: activeBoutId, seconds, running: action === 'START' });
   };
 
   if (!mounted) return null;
@@ -121,7 +119,13 @@ function TimerConsole() {
           ].map((tab) => (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id as typeof activeTab)}
+              onClick={() => {
+                setActiveTab(tab.id as typeof activeTab);
+                if (tab.id === 'timer') {
+                  setTimerOverride(null);
+                  void refresh();
+                }
+              }}
               className={`
                 flex items-center gap-2 px-6 py-4 text-sm font-bold
                 whitespace-nowrap border-b-2 transition-all duration-150
@@ -140,10 +144,11 @@ function TimerConsole() {
         {activeTab === 'config' ? (
           <section>
             <h2 className="text-xl font-bold mb-2">Match durations by category</h2>
-            <p className="text-gray-400 mb-5">Save a duration for each group. Both scoring consoles apply it when a new bout opens.</p>
+            <p className="text-gray-400 mb-5">Set a duration for a whole group or an individual category. Both scoring consoles apply the latest saved duration when a new bout opens.</p>
             {loadError ? <p role="alert">Could not load categories.</p> : categories === null ? <p>Loading categories…</p> : (
               <div className="grid gap-4 md:grid-cols-2">
                 {MATCH_TIMER_GROUPS.map((group, index) => {
+                  const groupTarget = `group-${index}`;
                   const members = categories.filter(category => matchTimerGroup(category) === index);
                   const durations = [...new Set(members.map(category => categoryMatchDuration(category)!))];
                   const [uniformDuration] = durations;
@@ -165,29 +170,60 @@ function TimerConsole() {
                             className="rounded-lg border border-white/20 bg-gray-900 p-2"
                             value={seconds}
                             onChange={event => setSelection(previous => ({ ...previous, [index]: Number(event.target.value) }))}
-                            disabled={!canSave || savingGroup !== null || !members.length}
+                            disabled={!canSave || savingTarget !== null || !members.length}
                           >
                             {MATCH_TIMER_PRESETS.map(preset => <option key={preset} value={preset}>{formatMatchTimer(preset)}</option>)}
                           </select>
                         </label>
                         <button
                           className="rounded-lg bg-yellow-400 px-4 py-2 font-bold text-black disabled:opacity-50"
-                          onClick={() => void saveGroup(index, members, seconds)}
-                          disabled={!canSave || savingGroup !== null || !members.length}
+                          onClick={() => void saveDurations(groupTarget, members, seconds)}
+                          disabled={!canSave || savingTarget !== null || !members.length}
                         >
-                          {savingGroup === index ? 'Saving…' : 'Save Group'}
+                          {savingTarget === groupTarget ? 'Saving…' : 'Save Group'}
                         </button>
                       </div>
                       {!!members.length && (
                         <details className="mt-4 text-sm text-gray-300">
-                          <summary className="cursor-pointer">View categories</summary>
-                          <ul className="mt-2 max-h-60 overflow-y-auto">
-                            {members.map(category => (
-                              <li key={category.id} className="flex justify-between gap-3 py-1">
-                                <span>{category.name}</span>
-                                <span>{formatMatchTimer(categoryMatchDuration(category)!)}</span>
-                              </li>
-                            ))}
+                          <summary className="cursor-pointer">Set individual category timers</summary>
+                          <ul className="mt-2 max-h-72 divide-y divide-white/10 overflow-y-auto">
+                            {members.map(category => {
+                              const currentSeconds = categoryMatchDuration(category) ?? group.defaultSeconds;
+                              const selectedSeconds = categorySelections[category.id] ?? currentSeconds;
+                              const categoryTarget = `category-${category.id}`;
+                              return (
+                                <li key={category.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                                  <span className="min-w-0 flex-1">{category.name}</span>
+                                  <div className="flex items-center gap-2">
+                                    <select
+                                      aria-label={`Match duration for ${category.name}`}
+                                      className="rounded-lg border border-white/20 bg-gray-900 p-2"
+                                      value={selectedSeconds}
+                                      onChange={event => setCategorySelections(previous => ({
+                                        ...previous,
+                                        [category.id]: Number(event.target.value),
+                                      }))}
+                                      disabled={!canSave || savingTarget !== null}
+                                    >
+                                      {!MATCH_TIMER_PRESETS.some(preset => preset === currentSeconds) && (
+                                        <option value={currentSeconds}>{formatMatchTimer(currentSeconds)}</option>
+                                      )}
+                                      {MATCH_TIMER_PRESETS.map(preset => (
+                                        <option key={preset} value={preset}>{formatMatchTimer(preset)}</option>
+                                      ))}
+                                    </select>
+                                    <button
+                                      aria-label={`Save match duration for ${category.name}`}
+                                      className="rounded-lg border border-white/20 px-3 py-2 font-semibold text-white disabled:opacity-50"
+                                      onClick={() => void saveDurations(categoryTarget, [category], selectedSeconds, category.name)}
+                                      disabled={!canSave || savingTarget !== null || selectedSeconds === currentSeconds}
+                                    >
+                                      {savingTarget === categoryTarget ? 'Saving…' : 'Save'}
+                                    </button>
+                                  </div>
+                                </li>
+                              );
+                            })}
                           </ul>
                         </details>
                       )}
@@ -202,13 +238,14 @@ function TimerConsole() {
           <div className="max-w-3xl mx-auto">
             <div className="bg-white/[0.02] border border-white/5 rounded-3xl p-12 text-center backdrop-blur-md mb-8">
               <div className="text-[10rem] font-black leading-none font-mono tracking-tighter mb-8 text-white drop-shadow-2xl">
-                {formatTime(timeLeft)}
+                {timeLeft === null ? '—' : formatMatchTimer(timeLeft)}
               </div>
               
               <div className="flex items-center justify-center gap-6">
                 {!isRunning ? (
                   <button 
                     onClick={() => handleTimerAction('START')}
+                    disabled={timeLeft === null}
                     className="flex-1 max-w-[200px] flex items-center justify-center gap-3 py-6 bg-green-500 hover:bg-green-400 text-black rounded-2xl font-black text-2xl transition"
                   >
                     <Play className="h-8 w-8 fill-black" /> START
@@ -216,6 +253,7 @@ function TimerConsole() {
                 ) : (
                   <button 
                     onClick={() => handleTimerAction('STOP')}
+                    disabled={timeLeft === null}
                     className="flex-1 max-w-[200px] flex items-center justify-center gap-3 py-6 bg-red-600 hover:bg-red-500 text-white rounded-2xl font-black text-2xl transition"
                   >
                     <Pause className="h-8 w-8 fill-white" /> STOP
@@ -224,6 +262,7 @@ function TimerConsole() {
                 
                 <button 
                   onClick={() => handleTimerAction('RESET')}
+                    disabled={timeLeft === null}
                   className="flex items-center justify-center gap-2 py-6 px-8 bg-white/5 hover:bg-white/10 text-white rounded-2xl font-bold transition"
                 >
                   <RefreshCw className="h-6 w-6" />

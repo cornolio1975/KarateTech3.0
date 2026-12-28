@@ -32,6 +32,7 @@ describe('match timer setup', () => {
     ['U12 Male', 11, 0],
     ['Female Under-14 Kumite', 13, 0],
     ['Youth Girls', 13, 0],
+    ['U.14 Female', 14, 0],
     ['U10 Male', 9, 1],
     ['Cadet Male', 15, 1],
     ['Junior Female', 17, 1],
@@ -45,6 +46,19 @@ describe('match timer setup', () => {
     expect(loadMatchTimer(bout, category)).toBe(120);
     expect(categoryMatchDuration({ ...category, name: 'Cadet', max_age: 15 })).toBe(180);
     expect(loadMatchTimer(bout, { ...category, category_timer_seconds: 90 })).toBe(90);
+  });
+
+  it('handles youth age ranges imported with inclusive division labels', () => {
+    expect(matchTimerGroup({ ...category, name: 'Girls 12–14', min_age: 12, max_age: 14 })).toBe(0);
+    expect(matchTimerGroup({ ...category, name: 'Boys 10–12', min_age: 10, max_age: 12 })).toBe(0);
+  });
+
+  it('replaces the old starting clock on an unstarted bout already marked Running', () => {
+    const legacyBout = { ...bout, status: 'Running' as const, timer_active: false };
+    expect(loadMatchTimer(legacyBout, category)).toBe(120);
+    expect(loadMatchTimer(legacyBout, { ...category, category_timer_seconds: 90 })).toBe(90);
+    expect(loadMatchTimer({ ...legacyBout, timer_active: true }, category)).toBe(180);
+    expect(loadMatchTimer({ ...legacyBout, score_a: 1 }, category)).toBe(180);
   });
 
   it('preserves a paused, active, or finished bout clock including zero', () => {

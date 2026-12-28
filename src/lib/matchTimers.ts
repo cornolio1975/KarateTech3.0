@@ -8,9 +8,11 @@ export const MATCH_TIMER_GROUPS = [
 ] as const;
 
 export function matchTimerGroup(category: Category): 0 | 1 {
-  const underAge = category.name.match(/\b(?:u|under)[\s-]*(\d{1,2})\b/i);
+  const underAge = category.name.match(/\b(?:u|under)[\s._–-]*(\d{1,2})\b/i);
   if (underAge) return ['12', '14'].includes(underAge[1]) ? 0 : 1;
-  return category.max_age === 11 || category.max_age === 13 ? 0 : 1;
+  const isYouthRange = (category.min_age === 10 && category.max_age === 12)
+    || (category.min_age === 12 && category.max_age === 14);
+  return category.max_age === 11 || category.max_age === 13 || isYouthRange ? 0 : 1;
 }
 
 export function formatMatchTimer(seconds: number) {
@@ -25,6 +27,13 @@ export function categoryMatchDuration(category?: Category | null): number | unde
 
 export function loadMatchTimer(bout: Bout, category?: Category | null) {
   const duration = categoryMatchDuration(category);
-  if (bout.status === 'Scheduled' && !bout.timer_active && duration !== undefined) return duration;
+  // The previous bracket launcher marked a bout Running before the clock started.
+  const hasLegacyStartingClock = bout.status === 'Running'
+    && (bout.timer_seconds == null || bout.timer_seconds === 180)
+    && bout.score_a === 0 && bout.score_b === 0
+    && !Number(bout.penalties_c1_a) && !Number(bout.penalties_c1_b);
+  if (!bout.timer_active && (bout.status === 'Scheduled' || hasLegacyStartingClock) && duration !== undefined) {
+    return duration;
+  }
   return bout.timer_seconds ?? duration ?? 180;
 }
