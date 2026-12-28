@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { supabase } from '@/db/dbClient';
+import { dbManager, supabase } from '@/db/dbClient';
 import { isKumiteCategory, type Bout, type Category, type Participant } from '@/db/types';
 import { useTournament } from '@/context/TournamentContext';
 import { officialBoutScores, savedPointHistory } from '@/lib/boutReview';
@@ -9,7 +9,7 @@ import { loadBoutReviewEvents, type BoutTimelineEvent } from '@/lib/boutReviewEv
 import { formatMatchTimer } from '@/lib/matchTimers';
 import PageHeader from '@/components/PageHeader';
 
-const inputClass = 'rounded-lg border border-border bg-background px-3 py-2 text-foreground';
+const inputClass = 'min-w-0 w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground';
 const buttonClass = 'rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-50';
 
 export default function RefereeConsolePage() {
@@ -26,7 +26,7 @@ function TournamentBoutReview() {
   const [statusFilter, setStatusFilter] = useState('All');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [kind, setKind] = useState('All events');
-  const [remote, setRemote] = useState<{ events: BoutTimelineEvent[]; failed: string[] } | null>(null);
+  const [remote, setRemote] = useState<{ boutId?: string; events: BoutTimelineEvent[]; failed: string[] } | null>(null);
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
 
@@ -35,6 +35,15 @@ function TournamentBoutReview() {
     async function load() {
       if (!activeTournamentId) return;
       try {
+        const local = dbManager.getActiveTournament();
+        if (local?.tournament.id === activeTournamentId) {
+          if (current) setData({
+            bouts: (local.bouts ?? []).filter(bout => !bout.tournament_id || bout.tournament_id === activeTournamentId),
+            categories: local.categories ?? [],
+            participants: local.participants ?? [],
+          });
+          return;
+        }
         if (!supabase) throw new Error('Tournament database is unavailable.');
         const [bouts, categories, participants] = await Promise.all([
           supabase.from('bouts').select('*').eq('tournament_id', activeTournamentId).order('round_no').order('bout_no'),
@@ -55,7 +64,9 @@ function TournamentBoutReview() {
     (userRole !== 'Co-Admin' || String(operatorTatami ?? '') === bout.tatami?.match(/\d+/)?.[0]) &&
     (statusFilter === 'All' || bout.status === statusFilter) && (!categoryFilter || bout.category_id === categoryFilter)
   ) ?? [];
-  const bout = visibleBouts.find(item => item.id === selectedId);
+  const bout = visibleBouts.find(item => item.id === selectedId)
+    ?? visibleBouts.find(item => item.status === 'Running')
+    ?? (visibleBouts.length === 1 ? visibleBouts[0] : undefined);
   const category = data?.categories.find(item => item.id === bout?.category_id);
   const discipline = isKumiteCategory(category) ? 'Kumite' : 'Kata';
   const scores = bout ? officialBoutScores(bout, discipline) : [0, 0];
@@ -65,9 +76,9 @@ function TournamentBoutReview() {
     let current = true;
     if (activeTournamentId && bout?.id) {
       loadBoutReviewEvents(activeTournamentId, bout.id, boutTatami).then(result => {
-        if (current) setRemote(result);
+        if (current) setRemote({ ...result, boutId: bout.id });
       }).catch(() => {
-        if (current) setRemote({ events: [], failed: ['Bout timeline'] });
+        if (current) setRemote({ boutId: bout.id, events: [], failed: ['Bout timeline'] });
       });
     }
     return () => { current = false; };
@@ -80,9 +91,10 @@ function TournamentBoutReview() {
     setVersion(previous => previous + 1);
   }, []);
 
+  const selectedEvents = remote?.boutId === bout?.id ? remote : null;
   const timeline: BoutTimelineEvent[] = bout ? [
     ...savedPointHistory(bout),
-    ...(remote?.events ?? []),
+    ...(selectedEvents?.events ?? []),
   ].sort((a, b) => (b.at ?? '').localeCompare(a.at ?? '')) : [];
 
   const visibleEvents = timeline.filter(item => kind === 'All events' || item.kind === kind);
@@ -92,25 +104,25 @@ function TournamentBoutReview() {
       <PageHeader title={title} breadcrumbs={[{ label: 'Scoring', href: '/dashboard/operator' }, { label: title }]} />
       <main className="mx-auto max-w-5xl space-y-5 p-4 md:p-6">
         {!activeTournamentId ? <p>Open a tournament to recall its bouts.</p> : (
-          <section className="grid gap-3 rounded-xl border border-border p-4 sm:grid-cols-2">
-            <label className="grid gap-1">Bout status
+          <section className="grid min-w-0 grid-cols-1 gap-3 rounded-xl border border-border p-4 sm:grid-cols-2">
+            <label className="grid min-w-0 gap-1">Bout status
               <select className={inputClass} value={statusFilter} onChange={event => { setStatusFilter(event.target.value); setSelectedId(''); }}>
                 {['All', 'Scheduled', 'Running', 'Completed', 'Walkover'].map(status => <option key={status}>{status}</option>)}
               </select>
             </label>
-            <label className="grid gap-1">Category
+            <label className="grid min-w-0 gap-1">Category
               <select className={inputClass} value={categoryFilter} onChange={event => { setCategoryFilter(event.target.value); setSelectedId(''); }}>
                 <option value="">All categories</option>
                 {data?.categories.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
             </label>
             <label className="grid min-w-0 gap-1 sm:col-span-2">Bout
-              <select className={inputClass} value={selectedId} disabled={!visibleBouts.length} onChange={event => {
+              <select className={inputClass} value={bout?.id ?? ''} disabled={!visibleBouts.length} onChange={event => {
                 setSelectedId(event.target.value);
                 setRemote(null);
                 setKind('All events');
               }}>
-                <option value="">{!data ? (error ? 'Bouts unavailable' : 'Loading bouts…') : visibleBouts.length ? 'Select a bout' : 'No matching bouts'}</option>
+                <option value="">{!data ? (error ? 'Bouts unavailable' : 'Loading bouts…') : visibleBouts.length ? 'Select a bout' : data.bouts.length && (statusFilter !== 'All' || categoryFilter) ? 'No bouts match these filters' : userRole === 'Co-Admin' && data.bouts.length ? 'No bouts assigned to this tatami' : 'No saved bouts in this tournament'}</option>
                 {visibleBouts.map(item => (
                   <option key={item.id} value={item.id}>
                     {data?.categories.find(cat => cat.id === item.category_id)?.name} · R{item.round_no} B{item.bout_no} · {nameOf(item.participant_a_id)} / {nameOf(item.participant_b_id)}
@@ -144,8 +156,8 @@ function TournamentBoutReview() {
                   {['All events', 'Score', 'Scoring event', 'Judge signal', 'Referee decision', 'Timer', 'Video review'].map(item => <option key={item}>{item}</option>)}
                 </select>
               </div>
-              {remote === null && <p>Loading event records…</p>}
-              {!!remote?.failed.length && <p>Unavailable event sources · {remote.failed.join(', ')}</p>}
+              {!selectedEvents && <p>Loading event records…</p>}
+              {!!selectedEvents?.failed.length && <p>Unavailable event sources · {selectedEvents.failed.join(', ')}</p>}
               {visibleEvents.length ? (
                 <ul className="divide-y divide-border">
                   {visibleEvents.map(item => (
@@ -155,7 +167,7 @@ function TournamentBoutReview() {
                     </li>
                   ))}
                 </ul>
-              ) : remote !== null && <p>No saved events for this view.</p>}
+              ) : selectedEvents && <p>No saved events for this view.</p>}
             </section>
           </>
         )}
