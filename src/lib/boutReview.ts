@@ -6,7 +6,7 @@ export type BoutReviewEntry = {
   actor: string;
   text: string;
 } & (
-  | { kind: 'Referee note' }
+  | { kind: 'Referee note' | 'Correction request' | 'Video review decision' }
   | { kind: 'Correction'; discipline: 'Kumite' | 'Kata'; before: [number, number]; after: [number, number] }
 );
 

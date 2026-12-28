@@ -7,8 +7,21 @@ export interface BoutTimelineEvent {
   text: string;
 }
 
+export interface BoutJudgeSignal {
+  id: string;
+  server_received_at: string;
+  judge_id: string;
+  colour: 'AKA' | 'AO';
+  score_value: number;
+  accepted: boolean;
+  rejection_reason?: string;
+  agreement_status?: string;
+  awarded_colour?: 'AKA' | 'AO';
+  awarded_value?: number;
+}
+
 export async function loadBoutReviewEvents(tournamentId: string, boutId: string, tatamiId?: string) {
-  if (!supabase) return { events: [], failed: [] };
+  if (!supabase) return { events: [], failed: ['Bout timeline'], signals: [] as BoutJudgeSignal[] };
   const client = supabase;
   const sources = [
     { table: 'karate_scoring_events', label: 'Scoring event', date: 'event_at', details: 'event_type,side,score_type,score_value' },
@@ -34,6 +47,7 @@ export async function loadBoutReviewEvents(tournamentId: string, boutId: string,
   const events = results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
   const failed = sources.filter((_, index) => results[index].status === 'rejected').map(source => source.label);
 
+  let signals: BoutJudgeSignal[] = [];
   if (tatamiId) {
     try {
       const { data } = await client.auth.getSession();
@@ -44,9 +58,9 @@ export async function loadBoutReviewEvents(tournamentId: string, boutId: string,
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
       if (!response.ok) throw new Error('Judge signals unavailable.');
-      const { signals } = await response.json() as {
-        signals: { id: string; server_received_at: string; judge_id: string; colour: string; score_value: number; accepted: boolean; rejection_reason?: string }[];
-      };
+      const payload: { signals?: BoutJudgeSignal[] } = await response.json();
+      if (!Array.isArray(payload.signals)) throw new Error('Judge signals unavailable.');
+      signals = payload.signals;
       events.push(...signals.map(signal => ({
         id: `judge-${signal.id}`, kind: 'Judge signal', at: signal.server_received_at,
         text: `${signal.judge_id} · ${signal.colour} +${signal.score_value} · ${signal.accepted ? 'Accepted' : (signal.rejection_reason || 'Rejected')}`,
@@ -55,5 +69,5 @@ export async function loadBoutReviewEvents(tournamentId: string, boutId: string,
       failed.push('Judge signals');
     }
   }
-  return { events, failed };
+  return { events, failed, signals };
 }

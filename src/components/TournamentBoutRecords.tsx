@@ -1,12 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { db, resolveActiveTournamentDb, supabase } from '@/db/dbClient';
 import { isKumiteCategory, type Bout, type Category, type Participant } from '@/db/types';
 import { useTournament } from '@/context/TournamentContext';
 import { officialBoutScores, savedPointHistory, validateScoreCorrection, type BoutReviewEntry } from '@/lib/boutReview';
-import { loadBoutReviewEvents, type BoutTimelineEvent } from '@/lib/boutReviewEvents';
+import { loadBoutReviewEvents, type BoutJudgeSignal, type BoutTimelineEvent } from '@/lib/boutReviewEvents';
 import { formatMatchTimer } from '@/lib/matchTimers';
+import { buildAiVideoConsoleUrl } from '@/lib/aiVideoConsoleUrl';
+import { useKumiteVideoReviewAccess } from '@/lib/video-review/access';
+import { readArmedWirelessState, WIRELESS_SYNC_CHANNEL, type WirelessSyncMessage } from '@/lib/controllers/liveSync';
 import PageHeader from '@/components/PageHeader';
 
 const supervisorTabs = ['Live Monitor', 'Judge Signals', 'Official Scores', 'Timer Events', 'Corrections', 'Discrepancies', 'Event Timeline'] as const;
@@ -20,6 +23,12 @@ export default function TournamentBoutRecords({ supervisor = false }: { supervis
 }
 
 function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
+  const { canReview: canReviewVideo } = useKumiteVideoReviewAccess();
+  const player = useRef<HTMLVideoElement>(null);
+  const [live, setLive] = useState<{ id: string; seconds: number; at: number; running: boolean } | null>(null);
+  const [panel, setPanel] = useState<{ id: string; state: Extract<WirelessSyncMessage, { type: 'JUDGE_PANEL_STATE' }> } | null>(null);
+  const [readAt, setReadAt] = useState<number | null>(null);
+  const [recordsUnavailable, setRecordsUnavailable] = useState(false);
   const { activeTournamentId, userRole, userEmail, tatamiId, takeoverTatami } = useTournament();
   const operatorTatami = takeoverTatami || tatamiId;
   const title = supervisor ? 'Score Supervisor Console' : 'Referee Console';
@@ -29,7 +38,7 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
   const [statusFilter, setStatusFilter] = useState('All');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [kind, setKind] = useState('All events');
-  const [remote, setRemote] = useState<{ boutId?: string; events: BoutTimelineEvent[]; failed: string[] } | null>(null);
+  const [remote, setRemote] = useState<{ boutId?: string; events: BoutTimelineEvent[]; failed: string[]; signals: BoutJudgeSignal[] } | null>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [correctionMessage, setCorrectionMessage] = useState('');
@@ -37,17 +46,23 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
 
   useEffect(() => {
     let current = true;
+    let loading = false;
     async function load() {
-      if (!activeTournamentId) return;
+      if (!activeTournamentId || loading) return;
+      loading = true;
       try {
         const local = await resolveActiveTournamentDb();
         if (local?.tournament.id === activeTournamentId) {
-          if (current) setData({
+          if (current) {
+            setReadAt(Date.now());
+            setRecordsUnavailable(false);
+            setData({
             local: true,
             bouts: (local.bouts ?? []).filter(bout => !bout.tournament_id || bout.tournament_id === activeTournamentId),
             categories: local.categories ?? [],
             participants: local.participants ?? [],
-          });
+            });
+          }
           return;
         }
         if (!supabase) throw new Error('Tournament database is unavailable.');
@@ -57,14 +72,23 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
           supabase.from('participants').select('id,full_name').eq('tournament_id', activeTournamentId),
         ]);
         if (bouts.error || categories.error || participants.error) throw new Error('Could not load tournament bouts.');
-        if (current) setData({ local: false, bouts: bouts.data ?? [], categories: categories.data ?? [], participants: participants.data ?? [] });
+        if (current) {
+          setReadAt(Date.now());
+          setRecordsUnavailable(false);
+          setData({ local: false, bouts: bouts.data ?? [], categories: categories.data ?? [], participants: participants.data ?? [] });
+        }
       } catch {
-        if (current) setError('Could not load tournament bouts. Refresh records to try again.');
+        if (current) setRecordsUnavailable(true);
+      } finally {
+        loading = false;
       }
     }
     void load();
-    return () => { current = false; };
-  }, [activeTournamentId, version]);
+    const timer = !supervisor && !saving ? setInterval(() => {
+      if (document.visibilityState === 'visible') void load();
+    }, 5000) : undefined;
+    return () => { current = false; clearInterval(timer); };
+  }, [activeTournamentId, version, supervisor, saving]);
 
   const visibleBouts = data?.bouts.filter(bout =>
     (userRole !== 'Co-Admin' || String(operatorTatami ?? '') === bout.tatami?.match(/\d+/)?.[0]) &&
@@ -78,9 +102,29 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
   const scores: [number, number] = bout ? officialBoutScores(bout, discipline) : [0, 0];
   const boutTatami = bout?.tatami?.match(/\d+/)?.[0];
 
-  const mayCorrect = supervisor && Boolean(userEmail && category && bout?.status === 'Completed' && bout.winner_id)
-    && (userRole === 'Admin' || userRole === 'Superadmin'
+  const canWrite = Boolean(userEmail) && (userRole === 'Admin' || userRole === 'Superadmin'
       || (userRole === 'Co-Admin' && Boolean(operatorTatami) && String(operatorTatami) === boutTatami));
+
+  const mayCorrect = supervisor && canWrite && Boolean(category && bout?.status === 'Completed' && bout.winner_id);
+  const canSaveReview = Boolean(data?.local || (bout && 'review_log' in bout));
+
+  useEffect(() => {
+    if (supervisor || !bout?.id || !boutTatami || typeof BroadcastChannel === 'undefined') return;
+    const scoreboard = new BroadcastChannel('wkf-scoreboard-sync');
+    const wireless = new BroadcastChannel(WIRELESS_SYNC_CHANNEL);
+    scoreboard.onmessage = ({ data: message }) => {
+      if (message?.type !== 'SYNC_MATCH_STATE' || message.boutId !== bout.id
+        || String(message.tatami) !== `Tatami ${boutTatami}` || !Number.isFinite(message.timeLeft)) return;
+      setLive({ id: bout.id, seconds: Math.ceil(message.timeLeft / 10), at: Date.now(), running: Boolean(message.timerActive) });
+    };
+    wireless.onmessage = ({ data: message }: MessageEvent<WirelessSyncMessage>) => {
+      const armed = readArmedWirelessState();
+      if (message?.type !== 'JUDGE_PANEL_STATE' || armed?.tournamentId !== activeTournamentId
+        || armed?.boutId !== bout.id || armed?.tatamiId !== boutTatami) return;
+      setPanel({ id: bout.id, state: message });
+    };
+    return () => { scoreboard.close(); wireless.close(); };
+  }, [supervisor, activeTournamentId, bout?.id, boutTatami]);
 
   const correctionStorageReady = Boolean(data?.local || (bout && 'review_log' in bout
     && (discipline === 'Kumite' || ('total_score_a' in bout && 'total_score_b' in bout))));
@@ -119,26 +163,85 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
     }
   }
 
-  useEffect(() => {
-    let current = true;
-    if (activeTournamentId && bout?.id) {
-      loadBoutReviewEvents(activeTournamentId, bout.id, boutTatami).then(result => {
-        if (current) setRemote({ ...result, boutId: bout.id });
-      }).catch(() => {
-        if (current) setRemote({ boutId: bout.id, events: [], failed: ['Bout timeline'] });
-      });
+  async function saveRefereeEntry(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activeTournamentId || !bout || supervisor || !canWrite || !canSaveReview || saving) return;
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const text = String(fields.get('note') ?? '').trim();
+    const kind = fields.get('entryKind');
+    setError('');
+    setCorrectionMessage('');
+    if (!text || text.length > 1000) { setError('Enter 1 to 1,000 characters.'); return; }
+    if (kind !== 'Referee note' && !(kind === 'Correction request' && bout.status === 'Completed')
+      && !(kind === 'Video review decision' && canReviewVideo && discipline === 'Kumite')) return;
+    setSaving(true);
+    try {
+      const updated = await db.bouts.appendReview(bout, {
+        id: crypto.randomUUID(), kind, at: new Date().toISOString(), actor: userEmail, text,
+      }, activeTournamentId);
+      setData(previous => previous && { ...previous, bouts: previous.bouts.map(item => item.id === updated.id ? updated : item) });
+      form.reset();
+      setCorrectionMessage(kind === 'Correction request' ? 'Request saved for Score Supervisor.' : 'Review entry saved.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not save the review entry.');
+    } finally {
+      setSaving(false);
     }
-    return () => { current = false; };
-  }, [activeTournamentId, bout?.id, boutTatami, version]);
+  }
+
+  useEffect(() => {
+    if (!activeTournamentId || !bout?.id) return;
+    let current = true;
+    let loading = false;
+    async function loadEvents(tournamentId: string, boutId: string) {
+      if (loading) return;
+      loading = true;
+      try {
+        const result = await loadBoutReviewEvents(tournamentId, boutId, boutTatami);
+        if (current) setRemote({ ...result, boutId });
+      } catch {
+        if (current) setRemote({ boutId, events: [], signals: [], failed: ['Bout timeline'] });
+      } finally {
+        loading = false;
+      }
+    }
+    void loadEvents(activeTournamentId, bout.id);
+    const timer = supervisor ? undefined : setInterval(() => {
+      if (document.visibilityState === 'visible') void loadEvents(activeTournamentId, bout.id);
+    }, 4000);
+    return () => { current = false; clearInterval(timer); };
+  }, [activeTournamentId, bout?.id, boutTatami, version, supervisor]);
 
   const nameOf = (id: string | null) => data?.participants.find(participant => participant.id === id)?.full_name ?? '—';
   const refresh = useCallback(() => {
     setError('');
+    setRecordsUnavailable(false);
     setRemote(null);
     setVersion(previous => previous + 1);
   }, []);
 
   const selectedEvents = remote?.boutId === bout?.id ? remote : null;
+  const liveClock = live && live.id === bout?.id && bout?.status === 'Running' && readAt && live.at + 6000 >= readAt ? live : null;
+  const judgePanel = panel && panel.id === bout?.id && panel.state.isOpen && bout?.status === 'Running' ? panel.state : null;
+  const award = selectedEvents?.signals.find(signal => signal.agreement_status === 'AWARDED' && signal.awarded_colour && signal.awarded_value);
+  const aiReviewUrl = bout && boutTatami && canReviewVideo && discipline === 'Kumite'
+    ? buildAiVideoConsoleUrl({ tournament: activeTournamentId, bout: bout.id, tatami: boutTatami }) : null;
+  const replayUrl = canReviewVideo && bout?.vr_file_url && /^(https:\/\/|\/(?![/\\]))/i.test(bout.vr_file_url) ? bout.vr_file_url : null;
+
+  function seekReplay(at: string) {
+    const start = typeof bout?.vr_metadata?.startedAt === 'string' ? Date.parse(bout.vr_metadata.startedAt) : NaN;
+    const offset = (Date.parse(at) - start) / 1000;
+    const video = player.current;
+    if (!video || !Number.isFinite(offset) || offset < 0 || (Number.isFinite(video.duration) && offset > video.duration)) {
+      setError('This event falls outside the saved recording, or its start time is unavailable.');
+      return;
+    }
+    setError('');
+    video.currentTime = offset;
+    video.scrollIntoView({ block: 'nearest' });
+  }
+
   const reviewLog = (bout as (Bout & { review_log?: BoutReviewEntry[] }) | undefined)?.review_log ?? [];
   const timeline: BoutTimelineEvent[] = bout ? [
     ...savedPointHistory(bout),
@@ -146,7 +249,7 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
       ...entry,
       text: entry.kind === 'Correction'
         ? `${entry.before.join('–')} → ${entry.after.join('–')} · ${entry.text} · ${entry.actor}`
-        : entry.text,
+        : `${entry.text} · ${entry.actor}`,
     })),
     ...(selectedEvents?.events ?? []),
   ].sort((a, b) => (b.at ?? '').localeCompare(a.at ?? '')) : [];
@@ -155,7 +258,7 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
   const eventKind = supervisor && tab in supervisorFilter
     ? supervisorFilter[tab as keyof typeof supervisorFilter]
     : kind;
-  const visibleEvents = timeline.filter(item => !eventKind || eventKind === 'All events' || item.kind === eventKind);
+  const visibleEvents = timeline.filter(item => !eventKind || eventKind === 'All events' || item.kind === eventKind || (tab === 'Corrections' && item.kind === 'Correction request'));
   const showScore = !supervisor || tab === 'Live Monitor' || tab === 'Official Scores';
   const showEvents = !supervisor || tab === 'Event Timeline' || tab in supervisorFilter;
 
@@ -180,10 +283,11 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
               <select className={inputClass} value={bout?.id ?? ''} disabled={!visibleBouts.length} onChange={event => {
                 setSelectedId(event.target.value);
                 setCorrectionMessage('');
+                setError('');
                 setRemote(null);
                 setKind('All events');
               }}>
-                <option value="">{!data ? (error ? 'Bouts unavailable' : 'Loading bouts…') : visibleBouts.length ? 'Select a bout' : data.bouts.length && (statusFilter !== 'All' || categoryFilter) ? 'No bouts match these filters' : userRole === 'Co-Admin' && data.bouts.length ? 'No bouts assigned to this tatami' : 'No saved bouts in this tournament'}</option>
+                <option value="">{!data ? (recordsUnavailable ? 'Bouts unavailable' : 'Loading bouts…') : visibleBouts.length ? 'Select a bout' : data.bouts.length && (statusFilter !== 'All' || categoryFilter) ? 'No bouts match these filters' : userRole === 'Co-Admin' && data.bouts.length ? 'No bouts assigned to this tatami' : 'No saved bouts in this tournament'}</option>
                 {visibleBouts.map(item => (
                   <option key={item.id} value={item.id}>
                     {data?.categories.find(cat => cat.id === item.category_id)?.name} · R{item.round_no} B{item.bout_no} · {nameOf(item.participant_a_id)} / {nameOf(item.participant_b_id)}
@@ -195,6 +299,8 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
           </fieldset>
         )}
         {error && <p role="alert">{error}</p>}
+        {recordsUnavailable && <p role="status">Tournament records unavailable. Displayed data may be out of date.</p>}
+        {!supervisor && readAt && <p className="text-sm text-muted-foreground">Records checked at {new Date(readAt).toLocaleTimeString()} · {data?.local ? 'Tournament snapshot' : 'Cloud records'}{liveClock ? ' · Tatami clock connected' : ''}</p>}
         {supervisor && (
           <nav aria-label="Score Supervisor views" className="flex flex-wrap gap-2">
             {supervisorTabs.map(view => (
@@ -216,10 +322,54 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
                 <div><dt>AKA · {nameOf(bout.participant_a_id)}</dt><dd className="text-xl font-bold">{scores[0]}</dd></div>
                 <div><dt>AO · {nameOf(bout.participant_b_id)}</dt><dd className="text-xl font-bold">{scores[1]}</dd></div>
                 {bout.winner_id && <div><dt>Winner</dt><dd>{nameOf(bout.winner_id)}{bout.victory_method && ` · ${bout.victory_method}`}</dd></div>}
-                {isKumiteCategory(category) && bout.timer_seconds != null && <div><dt>Saved clock</dt><dd>{formatMatchTimer(bout.timer_seconds)}</dd></div>}
+                {isKumiteCategory(category) && (liveClock || bout.timer_seconds != null) && <div><dt>{liveClock ? 'Tatami clock' : 'Saved clock'}</dt><dd>{formatMatchTimer(liveClock?.seconds ?? bout.timer_seconds ?? 0)}{liveClock?.running ? ' · Running' : ''}</dd></div>}
               </dl>
               {bout.notes && <p className="whitespace-pre-wrap">{bout.notes}</p>}
             </section>}
+            {!supervisor && discipline === 'Kumite' && (
+              <section className="space-y-3 rounded-xl border border-border p-4">
+                <h2 className="text-lg font-bold">Four-judge panel</h2>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {(['J1', 'J2', 'J3', 'J4'] as const).map(judge => {
+                    const signal = selectedEvents?.signals.find(item => item.judge_id === judge);
+                    const recent = judgePanel?.signals[judge];
+                    return <div key={judge} className="rounded border border-border p-2">
+                      <strong>{judge}</strong>
+                      <p>{recent ? `${recent.colour} +${recent.value}` : signal ? `${signal.colour} +${signal.score_value} · ${signal.accepted ? 'Accepted' : 'Rejected'}` : 'No signal'}</p>
+                    </div>;
+                  })}
+                </div>
+                <p>{judgePanel?.agreement.status === 'AGREED'
+                  ? `Suggested award · ${judgePanel.agreement.colour} +${judgePanel.agreement.value}`
+                  : judgePanel?.agreement.status === 'AIUCHI_CONFLICT' ? 'Both sides signalled agreement. Referee decision required.' : 'No live award suggestion.'}</p>
+                {award && <p>Last recorded wireless award · {award.awarded_colour} +{award.awarded_value}</p>}
+              </section>
+            )}
+            {!supervisor && canReviewVideo && discipline === 'Kumite' && (
+              <section className="space-y-3 rounded-xl border border-border p-4">
+                <h2 className="text-lg font-bold">Video review</h2>
+                {replayUrl ? <video key={replayUrl} ref={player} className="w-full rounded bg-black" src={replayUrl} controls playsInline preload="metadata" />
+                  : <p>No playable recording is attached to this bout.</p>}
+                {aiReviewUrl && <a href={aiReviewUrl} target="_blank" rel="noopener noreferrer" className="text-primary underline">Open AI suggestions for this bout</a>}
+              </section>
+            )}
+            {!supervisor && canWrite && (canSaveReview ? (
+              <form key={bout.id} onSubmit={saveRefereeEntry} className="space-y-3 rounded-xl border border-border p-4">
+                <h2 className="text-lg font-bold">Add bout record</h2>
+                <label className="grid gap-1">Record type
+                  <select name="entryKind" className={inputClass}>
+                    <option>Referee note</option>
+                    {bout.status === 'Completed' && <option>Correction request</option>}
+                    {canReviewVideo && discipline === 'Kumite' && <option>Video review decision</option>}
+                  </select>
+                </label>
+                <label className="grid gap-1">Note, decision or reason
+                  <textarea name="note" className={inputClass} rows={3} maxLength={1000} required />
+                </label>
+                <button type="submit" className={buttonClass} disabled={saving}>{saving ? 'Saving…' : 'Save bout record'}</button>
+                {correctionMessage && <p role="status">{correctionMessage}</p>}
+              </form>
+            ) : <p>Saving referee records requires the correction-history update for this tournament database.</p>)}
             {supervisor && tab === 'Discrepancies' && (
               <section className="rounded-xl border border-border p-4">
                 <h2 className="text-lg font-bold">Result checks</h2>
@@ -258,7 +408,7 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-lg font-bold">{supervisor ? tab : 'Bout timeline'}</h2>
                 {(!supervisor || tab === 'Event Timeline') && <select aria-label="Filter timeline" className={inputClass} value={kind} onChange={event => setKind(event.target.value)}>
-                  {['All events', 'Score', 'Scoring event', 'Judge signal', 'Referee decision', 'Timer', 'Video review'].map(item => <option key={item}>{item}</option>)}
+                  {['All events', 'Score', 'Scoring event', 'Judge signal', 'Referee decision', 'Timer', 'Video review', 'Referee note', 'Correction request', 'Video review decision'].map(item => <option key={item}>{item}</option>)}
                 </select>}
               </div>
               {!selectedEvents && tab !== 'Corrections' && <p>Loading event records…</p>}
@@ -269,6 +419,7 @@ function TournamentBoutReview({ supervisor }: { supervisor: boolean }) {
                     <li key={item.id} className="py-2">
                       <span className="font-semibold">{item.kind}</span>{item.at && <time className="ml-2 text-sm text-muted-foreground" dateTime={item.at}>{new Date(item.at).toLocaleString()}</time>}
                       <p className="whitespace-pre-wrap break-words">{item.text}</p>
+                      {!supervisor && replayUrl && item.at && <button type="button" className="text-primary underline" onClick={() => seekReplay(item.at!)}>Go to replay time</button>}
                     </li>
                   ))}
                 </ul>
