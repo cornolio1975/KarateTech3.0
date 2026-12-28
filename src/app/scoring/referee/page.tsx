@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { dbManager, supabase } from '@/db/dbClient';
+import { resolveActiveTournamentDb, supabase } from '@/db/dbClient';
 import { isKumiteCategory, type Bout, type Category, type Participant } from '@/db/types';
 import { useTournament } from '@/context/TournamentContext';
 import { officialBoutScores, savedPointHistory } from '@/lib/boutReview';
@@ -35,7 +35,7 @@ function TournamentBoutReview() {
     async function load() {
       if (!activeTournamentId) return;
       try {
-        const local = dbManager.getActiveTournament();
+        const local = await resolveActiveTournamentDb();
         if (local?.tournament.id === activeTournamentId) {
           if (current) setData({
             bouts: (local.bouts ?? []).filter(bout => !bout.tournament_id || bout.tournament_id === activeTournamentId),
